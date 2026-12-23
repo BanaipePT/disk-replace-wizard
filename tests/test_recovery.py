@@ -349,6 +349,12 @@ class Recovery(unittest.TestCase):
             return w.command(*args,**kw)
         z.run.side_effect=trees
         self.assertEqual(w.web('status')['phase'],'RESILVERING')
+        # Cleanup of replacing-N can outlast the resilver.
+        path=path.replace('resilver in progress','resilvered')
+        state=w.web('status')
+        self.assertEqual(state['phase'],'RESILVERING')
+        self.assertFalse(state.get('uncertain'))
+        self.assertFalse(state['ready'])
         path=path.replace('mirror-0','mirror-2')
         self.assertFalse(w.web('status')['ready'])
         self.assertEqual(len(w.writes),2)

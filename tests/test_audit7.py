@@ -29,6 +29,59 @@ class Audit(unittest.TestCase):
         self.w.boot_web()
         self.w.web('boot',**self.w.action)
 
+    def test_nvme_swapped_after_approval(self):
+        w=self.w
+        new=z.PREFIX+'nvme-eui.5000000000000003'
+        other=z.PREFIX+'nvme-eui.5000000000000004'
+        w.links={n:v for n,v in w.links.items() if not n.startswith((B,C))}
+        w.links.update({new:'/dev/nvme0n1',other:'/dev/nvme1n1'})
+        w.b.update(kname='nvme0n1',serial=None,wwn='0x5000000000000003')
+        w.c.update(kname='nvme1n1',serial=None,wwn='0x5000000000000004',pttype=None)
+        inv=w.web('inventory',leaf=OLD)
+        choice=next(x for x in inv['choices'] if x['path']==new)
+        plan=w.web('plan',leaf=OLD,dest=new,tag=inv['tag'],choice=choice['tag'])
+        self.assertEqual(plan['targetKind'],'WWN')
+        args=dict(token=plan['token'],source=plan['source'],target=plan['target'],confirm=plan['phrase'],ack='1')
+        proof=w.web('authorize',**args)['proof']
+        w.links[new],w.links[other]=w.links[other],w.links[new]
+        w.b['kname'],w.c['kname']=w.c['kname'],w.b['kname']
+        w.b['maj:min'],w.c['maj:min']=w.c['maj:min'],w.b['maj:min']
+        with self.assertRaises(z.Stop): w.web('apply',proof=proof,**args)
+        self.assertFalse(w.writes)
+
+    def test_secure_grub_needs_one_entry_with_both_files(self):
+        w=self.w
+        name='/grub/grub.cfg'
+        w.files[name]=w.files[name].replace(b' initrd',b'}\nmenuentry "other" {\n initrd')
+        z.firmware.return_value=('UEFI',True)
+        w.boot=REPORT.replace('legacy bios','uefi')
+        with self.assertRaises(z.Stop): self.flow()
+        self.assertFalse(w.web('status')['ready'])
+        self.assertEqual(len(w.writes),4)
+
+    def test_busy_replacement_reports_scan_without_submitting(self):
+        w=self.w
+        w.arm_web()
+        w.web('apply',**w.intent)
+        r=z.ledger.active()
+        count=len(w.writes)
+        proc=Mock(pid=321)
+        seen=[]
+        def sample(timeout):
+            seen.append(w.web('status'))
+            if len(seen)==1:
+                raise subprocess.TimeoutExpired('fixture',timeout)
+            return ('ok','')
+        proc.communicate.side_effect=sample
+        scan='pool: rpool\nscan: resilver in progress 14% done'
+        with z.lock(),patch.object(z,'io_counters',return_value=(0,)), \
+             patch.object(z.time,'monotonic',side_effect=[0,0,0,6,6]), \
+             patch.object(z,'zfs_sample',return_value=scan):
+            z.monitor_process(proc,(r['id'],len(r['events']),r))
+        self.assertIn(scan,seen[-1]['status'])
+        self.assertFalse(seen[-1]['ready'])
+        self.assertEqual(len(w.writes),count)
+
     def test_registry_lists_unavailable_and_present(self):
         w=self.w
         w.registry+='0000-FEED\n'

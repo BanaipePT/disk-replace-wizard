@@ -258,8 +258,8 @@ def rows(status,transient=False):
     check('config:' in status and 'errors:' in status, 'Formato de zpool status desconhecido.')
     check('errors: No known data errors' in status, 'Pool com erros de dados.')
     if transient:
-        check(re.search(r'resilver in progress|resilvering',status,re.I) and not re.search(
-            r'scrub in progress|repairing|paused|rebuilding|expanding',status,re.I),'Reconstrução divergente.')
+        check(re.search(r'resilver in progress|resilvering|^\s*replacing-[0-9]+\s',status,re.I|re.M) and not re.search(
+            r'scrub in progress|repairing|paused|rebuilding|expanding|removal in progress',status,re.I),'Reconstrução divergente.')
     check(transient or not re.search(r'in progress|resilvering|repairing|paused|rebuilding|expanding', status, re.I),
           'Operação ZFS em curso ou suspensa.')
     out = []
@@ -1396,7 +1396,7 @@ def reconcile(r):
         ledger.advance(r,'GPT_VERIFIED',gpt=gpt,newparts=[x['partuuid'] for x in parts])
     if r['phase'] in ('REPLACE_SUBMITTING','RESILVERING'):
         status=run('zpool','status','-P',f['topology']['pool'])
-        transient=bool(re.search(r'resilver in progress|resilvering',status,re.I))
+        transient=bool(re.search(r'resilver in progress|resilvering|^\s*replacing-[0-9]+\s',status,re.I|re.M))
         new=online(f,r['facts'].get('new_guid'),transient=transient)
         if transient:
             if r['phase']=='REPLACE_SUBMITTING':

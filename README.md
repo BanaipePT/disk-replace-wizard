@@ -7,7 +7,7 @@
 </div>
 
 > [!WARNING]
-> **Read-only by default. Experimental software for disposable lab nodes.** Confirming a replacement can irreversibly erase the destination disk. Verify backups, identify the physical bay and keep an independent management console available. Automated tests use simulated disks and services. Real disk replacement and physical boot remain unverified.
+> **Read-only by default. Experimental software for disposable lab nodes.** Confirming a replacement can irreversibly erase the destination disk. Verify backups, identify the physical bay and keep an independent management console available. Tests use simulations, temporary images and an isolated file-backed OpenZFS mirror. Real disk replacement and physical boot remain unverified.
 
 ## Try it offline
 
@@ -60,7 +60,7 @@ apt install disk-replace-wizard &&
 disk-replace-wizard-plugin check
 ```
 
-Future updates from this channel appear after `apt update`. Use `apt install --only-upgrade disk-replace-wizard` during maintenance. Repeat the check and activation after a package upgrade. To stop following this channel, remove only `/etc/apt/sources.list.d/disk-replace-wizard.sources` and refresh the package index.
+The channel retains the signed 0.6.0~beta package. Versions released before APT remain on GitHub. Future updates from this channel appear after `apt update`. Use `apt install --only-upgrade disk-replace-wizard` during maintenance. Repeat the check and activation after a package upgrade. To stop following this channel, remove only `/etc/apt/sources.list.d/disk-replace-wizard.sources` and refresh the package index.
 
 #### Manual installation from a signed release
 
@@ -104,7 +104,11 @@ A reused port can identify a current occupant without proving it is the failed m
 
 ### Recover a disconnected operation
 
-Open **Status and boot** or run `disk-replace-wizard status rpool` with the affected pool name. Review the operation ID, pool, task UPID when available, last transition time and raw ZFS state. Elapsed time measures the age of a phase. The worker samples its direct child's Linux I/O counters every five seconds. STALLED means no observed change for at least 120 seconds. UNKNOWN means the sample is unavailable or stale. Subprocess activity may be invisible. Neither condition kills a command or authorizes another write. A running process does not prove progress. Refreshing status may record new observations, but never submits a disk write.
+Open **Status and boot** or run `disk-replace-wizard status rpool` with the affected pool name. Review the operation ID, pool, task UPID when available, last transition time and raw ZFS state. Elapsed time measures the age of a phase. The worker samples I/O for the writer and its visible Linux descendants at roughly five-second intervals. STALLED means no observed counter change for 120 seconds. Missing or stale samples show UNKNOWN. Short-lived children, kernel tasks and controller activity can be missed. During a long replacement submission the worker also samples read-only ZFS status. The Proxmox UPID is checked against the process start time. None of these diagnostics proves progress, stops a writer or authorizes a retry.
+
+The journal distinguishes NOT_STARTED (a known launch refusal), STARTED, UNKNOWN (including lost communication) and EXITED with the exit code. A known refusal requires new approval. A nonzero writer exit blocks automatic recovery. A zero exit still requires phase-specific verification. Status can update the journal but cannot submit a disk write.
+
+The ESP confirmation lists UUIDs from `/etc/kernel/proxmox-boot-uuids` and available disk identifiers. Missing entries are marked unknown. `proxmox-boot-tool init` refreshes all registered ESPs. Check every entry. Changes to the registry, mappings or reported kernel sets invalidate the plan. Boot checks require explicit matching GRUB or systemd-boot paths, the planned ZFS root, a byte comparison of each kernel and initrd with the node's `/boot`, and x86-64 EFI application headers for UEFI. Nonstandard configurations can remain blocked. These checks do not verify firmware trust, Secure Boot signatures or actual bootability.
 
 | Last known state | Next step |
 | --- | --- |
@@ -115,7 +119,7 @@ Open **Status and boot** or run `disk-replace-wizard status rpool` with the affe
 | NEEDS_REVIEW or LEGACY_REVIEW | Preserve all evidence. Resolve the cause with an independent console. Do not edit or remove the journal to unlock the wizard. |
 | COMPLETE | Logical checks passed. Test independent boot on each disk before relying on redundancy. |
 
-Root-only records live under `/var/lib/disk-replace-wizard`. Plans and short-lived proofs live under `/run/disk-replace-wizard`. Preserve the journal across upgrades. The journal includes hardware identifiers and survives package removal. If the root filesystem is lost, the local journal can be lost with it. Export diagnostic evidence securely. Read the [validation scope](docs/VALIDATION.md).
+Root-only records live under `/var/lib/disk-replace-wizard`. Plans and short-lived proofs live under `/run/disk-replace-wizard`. Preserve the journal across upgrades. SHA-256 detects accidental journal corruption. A privileged user can rewrite both a record and its checksum. The journal includes hardware identifiers and survives package removal. If the root filesystem is lost, the local journal can be lost with it. Export diagnostic evidence securely. Read the [validation scope](docs/VALIDATION.md).
 
 ## Troubleshooting
 
