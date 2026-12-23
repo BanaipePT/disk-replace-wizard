@@ -2,8 +2,8 @@ name: Build and test
 
 on:
   push:
-    branches: [main, 'release/v0.9.0-beta']
-    tags: ['v0.9.0-beta']
+    branches: [main, 'release/v1.0.0-beta']
+    tags: ['v1.0.0-beta']
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -12,6 +12,16 @@ permissions:
   contents: read
 
 jobs:
+  firmware:
+    name: Independent virtual boot
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: bash scripts/test-firmware.sh
+
   build:
     name: Test, build, sign and verify
     runs-on: ubuntu-24.04
@@ -47,8 +57,8 @@ jobs:
         with:
           name: disk-replace-wizard-debian
           path: |
-            dist/disk-replace-wizard_0.9.0-beta_all.deb
-            dist/disk-replace-wizard_0.9.0-beta_all.deb.asc
+            dist/disk-replace-wizard_1.0.0-beta_all.deb
+            dist/disk-replace-wizard_1.0.0-beta_all.deb.asc
             dist/SHA256SUMS
             dist/SHA256SUMS.asc
             dist/release-key.asc
@@ -57,8 +67,8 @@ jobs:
 
   archive:
     name: Sign the beta APT archive
-    needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/tags/v0.9.0-beta' && github.repository == 'BanaipePT/disk-replace-wizard' && github.event.repository.private == false && github.event.repository.fork == false
+    needs: [build, firmware]
+    if: github.event_name == 'push' && github.ref == 'refs/tags/v1.0.0-beta' && github.repository == 'BanaipePT/disk-replace-wizard' && github.event.repository.private == false && github.event.repository.fork == false
     environment: apt-beta
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -105,7 +115,7 @@ jobs:
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
         with:
           subject-path: |
-            dist/disk-replace-wizard_0.9.0-beta_all.deb
+            dist/disk-replace-wizard_1.0.0-beta_all.deb
             dist/release-key.asc
             packaging/archive.gpg
       - name: Verify tag and create a new pre-release
@@ -119,8 +129,8 @@ jobs:
           fingerprint=$(gpg --batch --with-colons --show-keys dist/release-key.asc | awk -F: '$1=="fpr"{print $10}')
           (cd dist && bash ../scripts/verify-release.sh "$fingerprint")
           printf '\nOpenPGP release fingerprint `%s`\n' "$fingerprint" >> RELEASE.md
-          gh release create v0.9.0-beta --verify-tag --prerelease \
-            --repo "$GITHUB_REPOSITORY" --title "Disk Replace Wizard v0.9.0-beta" \
+          gh release create v1.0.0-beta --verify-tag --prerelease \
+            --repo "$GITHUB_REPOSITORY" --title "Disk Replace Wizard v1.0.0-beta" \
             --notes-file RELEASE.md dist/*.deb dist/*.asc dist/SHA256SUMS packaging/archive.gpg
 
   pages:

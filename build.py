@@ -17,7 +17,7 @@ def create(out):
             p.write_bytes(data if isinstance(data,bytes) else data.encode())
             p.chmod(mode)
         write('DEBIAN/control','''Package: disk-replace-wizard
-Version: 0.9.0~beta
+Version: 1.0.0~beta
 Architecture: all
 Section: admin
 Priority: optional
