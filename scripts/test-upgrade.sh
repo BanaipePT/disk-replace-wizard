@@ -137,11 +137,13 @@ test ! -f /etc/systemd/system/pveproxy.service.d/85-disk-replace-wizard.conf
 apt-get -y install "$pkg"
 active
 apt-get -y remove "$pkg"
-apt-get -y install "$pkg=0.8.0~beta"
-apt-get -y upgrade
-version 1.1.0~beta
-active
-apt-get -y remove "$pkg"
+for previous in 0.8.0~beta 0.9.0~beta; do
+    apt-get -y install "$pkg=$previous"
+    apt-get -y upgrade
+    version 1.1.0~beta
+    active
+    apt-get -y remove "$pkg"
+done
 # The toolkit v1 is still installed. Add manager v1 and the previous signed
 # wizard, then upgrade all three together using only apt-get upgrade.
 sed -i 's/^Package:.*/Package: pve-manager/' /tmp/toolkit/DEBIAN/control

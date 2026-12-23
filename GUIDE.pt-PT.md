@@ -39,7 +39,7 @@ Se o índice estiver desatualizado, executa primeiro `apt-get update`. O upgrade
 
 **Primeira migração da 0.6 ou 0.7** — o pacote antigo apaga a configuração de ativação antes de passar o controlo ao novo instalador. A extensão fica ativa em modo de leitura nos nós compatíveis, mesmo que estivesse desligada. Apenas para a manter desligada nesta migração, cria previamente o ficheiro vazio `/etc/disk-replace-wizard.disabled` como root. A partir da 0.8, o próprio comando de desativação guarda essa preferência. A atualização revoga autorizações temporárias e permissões de escrita de laboratório.
 
-O APT mantém os pacotes assinados 0.6.0~beta, 0.7.0~beta, 0.8.0~beta e 0.9.0~beta. As versões anteriores ao canal APT continuam no GitHub. Para deixar de acompanhar este canal, remove apenas `/etc/apt/sources.list.d/disk-replace-wizard.sources` e atualiza o índice.
+O APT mantém os pacotes assinados 0.6.0~beta, 0.7.0~beta, 0.8.0~beta, 0.9.0~beta e 1.0.0~beta. As versões anteriores ao canal APT continuam no GitHub. Para deixar de acompanhar este canal, remove apenas `/etc/apt/sources.list.d/disk-replace-wizard.sources` e atualiza o índice.
 
 ### Alternativa com o pacote avulso
 
@@ -75,7 +75,7 @@ O idioma é obtido a partir de PVELangCookie, depois Proxmox.defaultLang, língu
 | Membro removido com by-id ATA verificável pelo modelo de um par saudável | Série inferida do by-id guardado. A ficha indica ZFS by-id |
 | Membro indisponível sem série recuperável | GUID numérico do membro, confirmado com zpool status -g |
 | Disco presente sem série e com WWN | WWN completo |
-| Destino sem série e sem WWN | Referência persistente elegível ou porta by-path completa, com controlo da associação ao disco e diskseq |
+| Destino sem série e sem WWN | Apenas consulta e simulação. A escrita requer uma identidade recuperável após reiniciar |
 | Identificação ambígua, duplicada ou apenas /dev/sdX | Operação bloqueada |
 
 Se a porta antiga já estiver ocupada, a ficha separa a unidade atual do membro avariado. Confirma o GUID do membro quando faltar prova da sua identidade física. O servidor rejeita sobreposições entre origem, destino e membros saudáveis e repete as verificações de topologia dentro da reserva. «Sem assinaturas conhecidas» não exclui a existência de dados.
@@ -112,6 +112,18 @@ Em **Estado e arranque**, só depois de o mirror estar ONLINE, sem erros, com o 
 
 A formatação explícita atua sobre a ESP do destino. O `proxmox-boot-tool init` sincroniza todas as ESP registadas e pode alterar o arranque UEFI. Antes de confirmares, verifica a lista de UUIDs e identificadores dos discos. Os UUIDs sem dispositivo disponível aparecem como desconhecidos. Se a lista, as associações ou os kernels mudarem, o assistente bloqueia a operação. O membro ZFS saudável pode receber atualizações de arranque. O ZFS escreve metadados normais nos restantes membros. Não há limpeza global automática de UUIDs antigos. Não reinicies o servidor antes de terminar e verificar a tarefa de arranque. Confirma a ordem do firmware e testa o arranque redundante em manutenção, com recuperação disponível. Não existe garantia de arranque físico baseada apenas no estado do software.
 
+### Recuperação pela interface na v1.1
+
+Em **Estado e arranque**, o símbolo ↶ assinala a última fase registada. A secção ↓ mostra o estado atual da pool. A consulta que se segue a uma falha de ligação não volta a enviar o pedido de escrita.
+
+- Só depois de uma revisão manual e de um novo arranque, a opção `CLOSE` permite encerrar uma operação interrompida se o assistente reconhecer a topologia original ou a substituição e não detetar uma escrita ativa. Confirma os dois identificadores e a frase apresentada. O estado `CLOSED_AFTER_REVIEW` não declara sucesso nem repete comandos de disco.
+- Se uma atualização legítima de kernel alterar os ficheiros, `RENEW` permite registar novas evidências verificadas e conserva as anteriores. Para concluir, volta a testar o arranque independente. Uma alteração de firmware ou do carregador pode exigir revisão externa.
+- O assistente guarda uma imagem das ESP registadas dos outros discos em `/var/lib/disk-replace-wizard-esp/` antes de iniciar a sincronização. Reserva espaço para todas as imagens e mais 1 GiB. Protege estes ficheiros e gere a retenção. A restauração não é automática.
+- O registo de manutenção em `/var/lib/disk-replace-wizard-maintenance/` sobrevive a reinícios. O serviço de recuperação só tenta restaurar a integração depois de o dpkg concluir a configuração. Para diagnóstico, consulta `journalctl -u disk-replace-wizard-recover.service`.
+- Verifica a presença de `lsinitramfs` para a pool de arranque. A atualização não força a instalação de novas dependências específicas do firmware. O índice APT assinado tem 90 dias de validade.
+
+Cada escrita de laboratório requer uma unidade transitória do systemd com política de acesso a dispositivos. A atividade observada no processo que a lança pode divergir da atividade da ferramenta. Consulta o diário do serviço indicado no registo. Mantém a exclusividade da manutenção durante todo o ensaio. A política não controla alterações físicas, outros administradores ou acessos internos do kernel.
+
 ## 5. Como funciona a extensão no servidor
 
 A integração é local, experimental e não pertence ao catálogo oficial do Proxmox. Não abre outra porta, não requer extensão no navegador, não injeta uma extensão através da conta de utilizador e não substitui arquivos do fornecedor no disco.
@@ -140,7 +152,7 @@ O registo distingue NOT_STARTED (falha confirmada no arranque do comando), START
 - Após reiniciar o nó, uma identificação apenas por porta é insuficiente. Confirma fisicamente qualquer dúvida. Em `NEEDS_REVIEW` ou `LEGACY_REVIEW`, preserva o histórico e usa a consola independente. Não apagues os registos para desbloquear o assistente.
 - `BOOT_VERIFIED` indica que as verificações lógicas passaram. O teste de arranque independente fica pendente e o APT pode atualizar a extensão.
 - Se o comando `init` terminar com erro, a opção de rever a ESP pede os dois identificadores e a frase CHECK. Só verifica o resultado existente. O código de erro original fica no histórico. Se faltar uma prova, mantém o bloqueio.
-- `COMPLETE` numa operação de arranque da v1.0 exige a declaração do operador após o teste independente. Os registos antigos aparecem como `LEGACY_UNVERIFIED`. Para uma pool de dados basta concluir a verificação ZFS.
+- `COMPLETE` numa operação de arranque da v1.1 exige a declaração do operador após o teste independente. Os registos antigos aparecem como `LEGACY_UNVERIFIED`. Para uma pool de dados basta concluir a verificação ZFS.
 
 ### Antes e depois do arranque de teste
 
@@ -151,9 +163,9 @@ O motor verifica cada ESP registada e presente antes de escrever a GPT, antes da
 - **GRUB e systemd-boot**. Só aceita configurações cuja seleção consiga interpretar. Menus dinâmicos, escolhas guardadas e algumas configurações geradas podem bloquear a operação. Não alteres uma configuração funcional só para ultrapassar o bloqueio.
 - **Secure Boot**. Exige `sbverify` do pacote sbsigntool e os certificados de assinatura `shim.pem`, `grub.pem` e `kernel.pem` em `/etc/disk-replace-wizard/trust/`. Obtém os certificados por um canal independente do disco em análise. Os ficheiros e diretórios devem pertencer a root, sem escrita para grupo ou outros. O upgrade não instala certificados nem altera a confiança no firmware. Revogações e política MOK continuam a exigir validação própria.
 
-Num laboratório com consola independente, testa o arranque tendo apenas o disco novo disponível para arrancar. Restabelece o mirror e confirma que está ONLINE e sem erros. Abre **Estado e arranque** na última operação. É necessário um novo arranque, discos identificáveis, evidências inalteradas e, em UEFI, BootCurrent associado à nova ESP. Apenas se o teste teve sucesso, confirma ambos os identificadores e a frase BOOT. A declaração fica registada. A interface não reinicia o nó, não desliga discos e não consegue provar sozinha a escolha do disco em BIOS.
+Num laboratório com consola independente, testa o arranque tendo apenas o disco novo disponível para arrancar. Restabelece o mirror e confirma que está ONLINE e sem erros. Abre **Estado e arranque** na operação da pool correspondente. É necessário um novo arranque, discos identificáveis, evidências inalteradas e, em UEFI, BootCurrent associado à nova ESP. Apenas se o teste teve sucesso, confirma ambos os identificadores e a frase BOOT. A declaração fica registada. A interface não reinicia o nó, não desliga discos e não consegue provar sozinha a escolha do disco em BIOS.
 
-Os registos da v1.0 usam o formato 2. A leitura de históricos anteriores continua suportada. Evita regressar a uma versão anterior do programa sobre registos novos.
+Os registos da v1.1 usam o formato 2. A leitura de históricos anteriores continua suportada. Evita regressar a uma versão anterior do programa sobre registos novos.
 
 ### Exportação opcional do histórico
 

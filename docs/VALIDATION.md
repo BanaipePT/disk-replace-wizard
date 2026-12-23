@@ -57,3 +57,49 @@ The firmware job boots an isolated GPT image under QEMU TCG with no network. Sea
 | Maintenance | Signed 0.6, 0.7, 0.8 and 0.9 migrations, pending veto, combined package transaction and disabled preference | Each deployed PVE version and remote console recovery |
 
 Record the host model, controller mode, PVE/kernel versions, firmware settings and recovery method before physical tests. Use only disposable disks with an independent backup and console. Test each member as the only available boot medium, verify the expected root and restored pool, and check control data. Never take a production mirror offline to run this checklist. Keep hardware identifiers and logs private.
+
+## v1.1 audit disposition
+
+The audit reviewed v1.0.0-beta at b3888f87. This register distinguishes code changes from operational evidence. **Partial** and **Open** remain release blockers for production. The public beta is for isolated evaluation.
+
+| Finding | Disposition | Check and remaining limits |
+|---|---|---|
+| DRW-01 | Partial | writer_guard pins the approved block numbers and disk sequences inside a device-filtered service. test-locks swaps the alias before child open on two real read-only loops. A ZFS kernel reopen or hardware number reuse is outside that proof. |
+| DRW-02 | Partial | Node lock, device locks, task inventory and a second check immediately before service launch. No global exclusion of unrelated storage managers. Require exclusive maintenance in the lab. |
+| DRW-03 | Partial | Two identifiers, protected device inventory, future partition signature probes and physical confirmation. An empty probe does not establish ownership or detect all data. |
+| DRW-04 | Changed | Match every healthy vdev to disk identity, PTUUID, partition GUID, geometry and filesystem identity at each boundary and final verification. |
+| DRW-05 | Changed | Verify source GPT before and after backup. Compare partition attributes and sector bounds. Exercise a larger target and a residual signature with real gdisk and blkid. |
+| DRW-06 | Partial | Lock registered peer ESPs during init, check space, retain private raw backups and compare content. A multi-ESP refresh is not atomic. Lab recovery from interrupted refresh remains open. |
+| DRW-07 | Changed | Reject unsupported GRUB commands including unproven root selections. Match the actual selected paths in root or the versioned Proxmox directory. Dynamic menus may be refused. |
+| DRW-08 | Partial | Reject discovered UKI and XBOOTLDR sources and ambiguous saved entries. Firmware auto-selection still requires a test boot. |
+| DRW-09 | Partial | Check jump, core sector pointer and structural BIOS indicators. Exercise GRUB in QEMU. Only an independent boot exercises the replacement disk. |
+| DRW-10 | Partial | Require globally unique ESP PARTUUID, partition number, offset and size, active path, and BootCurrent for UEFI attestation. Firmware fallback remains platform-specific. |
+| DRW-11 | Partial | Real sbverify certificate positive and negative cases, pinned operator certificates and a Secure Boot guest. Actual firmware keys, revocation lists and MOK remain external. |
+| DRW-12 | Partial | Verify init, zpool, ZFS scripts and matching modules using lsinitramfs in addition to binary equality. Root import is an independent lab gate. |
+| DRW-13 | Changed | Permit disappearance after replacement of the positively identified failed drive. Reject a relocated identity or unexpected occupant. |
+| DRW-14 | Partial | Explicit close after a new boot with validated original or replaced topology, dual identifiers, fresh proof and separate durable outcome. Unverifiable cases remain blocked. |
+| DRW-15 | Changed | Confirm by operation ID and pool GUID independently of the global writer marker. Block another replacement on this pool while attestation is pending. |
+| DRW-16 | Changed | Offer explicit renewal for revalidated kernel changes, retaining prior evidence. Require another independent boot. Do not silently accept platform drift. |
+| DRW-17 | Changed | Record a human declaration separately from structural checks. BIOS disk selection remains an operator responsibility. |
+| DRW-18 | Changed | Block port-only writes at planning. A unique WWN is accepted without a serial on a stable device link. |
+| DRW-19 | Changed | Initialize an empty private journal directory after interrupted setup. Refuse nonempty unknown state. |
+| DRW-20 | Partial | Bind a unique systemd service before launch. Check the service and cgroup before reconciliation. Exercise an independent filtered writer. Full worker-loss tests on PVE remain open. |
+| DRW-21 | Changed | Show all protected groups, paths, serials and WWNs in the plan and status. |
+| DRW-22 | Changed | Separate timestamped historical phase and current pool observation. |
+| DRW-23 | Changed | A lost submit response opens a fresh status query. The original submit remains spent. |
+| DRW-24 | Partial | Check local route, per-invocation registration receipts for both services and actual proxy overlay. An authenticated HTTPS request on PVE remains open. |
+| DRW-25 | Changed | Atomic no-clobber publication of each synced drop-in and durable interrupted-install marker. Recover only recognized files. |
+| DRW-26 | Changed | Persist maintenance separately from the journal, migrate previous markers, reconcile at startup for a configured package only. |
+| DRW-27 | Partial | Safe manual closure can release a stale journal veto. A writer, invalid journal or unverified operation still vetoes affected upgrades. |
+| DRW-28 | Changed | Check owner, permissions and installed module manifest including boot_safety and writer_guard. |
+| DRW-29 | Changed | Signed Release expires after 90 days. Follow the renewal procedure in docs/PUBLISHING.md. |
+| DRW-30 | Partial | Real partition images, signatures, loop devices, ZFS mirror, Linux boot guests and APT. PVE utilities and services still need a native integration run. |
+| DRW-31 | Partial | Real delayed alias change between observation and guarded service open. Physical reattachment and ZFS reopen remain unproven. |
+| DRW-32 | Open | No end-to-end installation of PVE 8/9 with a wizard-driven rpool replacement and independent reboot has been certified. |
+| DRW-33 | Open | Real apt-get and dpkg in a disposable Debian container use simulated PVE components. Native PVE service upgrades remain unverified. |
+
+### Independent integration gates
+
+Use an isolated, disposable PVE VM with console access and synthetic disks for each supported firmware profile. Record PVE and OpenZFS versions, serials, pool GUID, boot ID, partition identities, sentinels and a digest of a fourth control disk. Exercise the installed plugin and actual root-only route. Replace a degraded mirror member, wait for resilver, confirm the ESP separately, power down, boot with only the replacement available, restore the peer and record independent confirmation. Verify sentinel reads, control digest, full identities, healthy ESP evidence and journal transitions. Repeat with interruptions and unconfirmed requests. Never accept an automatic retry of an uncertain command.
+
+In separate snapshots, upgrade from each retained package with the overlay active and disabled. Include a joint pve-manager and toolkit upgrade and a reboot between detach and restore. Verify the real node API, browser, native service rollback, read-only reset, unchanged vendor files and persistent journal. Record command output and failures per platform before promoting beyond beta.

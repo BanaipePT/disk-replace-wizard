@@ -325,7 +325,7 @@ for (const op of ['close','renew']) {
         const phrase=op.toUpperCase()+' '+target;
         s.reply({lang:'pt',node:'lab-01',pool:'rpool',status:'',ready:false,readonly:true,token,target,source:old,
             adminAction:op,pending:op==='close',phase,adminProof:proof,phrase,keep:good});
-        const go=s.button(op==='close'?s.t.close+' · '+s.t.check:s.t.refresh+' · '+s.t.bootTest);
+        const go=s.button(op==='close'?s.t.reviewClose:s.t.renewBoot);
         assert.equal(go.disabled,true);
         for(const [id,value] of [['bootSource',old],['bootTarget',target],['bootConfirm',phrase]])
             s.handles.find(x=>x.itemId===id).setValue(value);

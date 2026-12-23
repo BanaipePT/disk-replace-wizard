@@ -106,6 +106,6 @@ for mode,loader in [('UEFI','systemd-boot'),('UEFI','GRUB'),('BIOS','GRUB')]:
             raise AssertionError('Accepted changed initrd')
     put(name,original)
     assert digest(peer)==reference
-print('Verified regular-file GPT, FAT, binary pairs and 12 negative cases. No physical boot.')
+print('Verified larger GPT, residual signatures, FAT, binary pairs and 12 changed initrds. No physical boot.')
 PY
 sha256sum -c "$tmp/untouched"

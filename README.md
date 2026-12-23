@@ -25,7 +25,7 @@ The package runs on the node. It registers a protected API route, prepares a tem
 
 * The modal follows the selected user interface language and theme. It offers 37 locale variants.
 * The server rechecks the node, pool, topology, disk identity and confirmations before applying a one-use plan.
-* A missing serial can fall back to a suitable WWN, an unavailable member's GUID or a verified device path. A path identifies a connection and can change. A bare `/dev/sdX` is insufficient.
+* A missing target serial requires a unique WWN for writing. An unavailable source can be confirmed by its ZFS GUID. A path identifies a connection and can change. A bare `/dev/sdX` is insufficient.
 * Supported root mirrors have a separate, explicit boot step after recovery. Firmware and boot tooling are checked together.
 
 **Scope** — This independent integration relies on platform internals. It targets a ZFS-root host with one failed member, a supported two-disk root mirror or a simple data mirror or RAIDZ group. Shared storage, multipath, Ceph, ambiguous boot layouts and concurrent hardware changes are outside its scope. Read the [detailed limits](GUIDE.pt-PT.md#5-como-funciona-a-extensão-no-servidor) first.
@@ -63,7 +63,7 @@ This updates other eligible packages too. Schedule maintenance and keep an indep
 
 **First migration from 0.6 or 0.7.** Those packages remove their activation settings before handing over to the installer. Compatible installations will activate read-only even if previously disabled. To keep the extension disabled during that one migration, create an empty root-owned `/etc/disk-replace-wizard.disabled` file before upgrading. From 0.8 onward the disable command records this preference automatically. Lab-write permission and pending confirmation tokens never carry over.
 
-The APT channel retains the original 0.6.0~beta, 0.7.0~beta, 0.8.0~beta and 0.9.0~beta packages. Older versions remain on GitHub. Removing `/etc/apt/sources.list.d/disk-replace-wizard.sources` and refreshing the index stops following this repository.
+The APT channel retains the original 0.6.0~beta, 0.7.0~beta, 0.8.0~beta, 0.9.0~beta and 1.0.0~beta packages. Older versions remain on GitHub. Removing `/etc/apt/sources.list.d/disk-replace-wizard.sources` and refreshing the index stops following this repository.
 
 #### Manual installation from a signed release
 
@@ -90,6 +90,14 @@ Plain `enable` allows inspection, simulation and status. For a **disposable test
 
 Existing partitions, partition tables and filesystem signatures block a new replacement, including GPT/UFS. The wizard has no override for reusing such media. The demo includes a separate protected example. Cooperative file locks and repeated kernel availability checks cannot exclude arbitrary third-party writes or hardware removal. Keep other administrators and storage tasks off the test node.
 
+### Safety changes in v1.1
+
+The [audit register](docs/VALIDATION.md#v11-audit-disposition) records all 33 findings and outstanding integration gates. This beta requires a unique serial or WWN and a stable link for the destination and healthy members. A port alone supports inspection. For root mirrors install the matching initramfs tools before planning. Unsupported configurations fail closed.
+
+A transient systemd service rechecks disk sequence and device numbers under a kernel device policy. This does not control firmware, external administrators, kernel-internal ZFS opens or physical hot swaps. Use an exclusive maintenance window. I/O from the launcher can differ from service I/O. Inspect the recorded service unit in the system journal if progress is unclear.
+
+Before a boot refresh, the wizard saves private raw images of the registered peer ESPs under `/var/lib/disk-replace-wizard-esp/`. Allow space for every image plus 1 GiB of headroom. Restrict access, retain independent backups and manage retention. No automatic restore is attempted. Signed APT metadata expires after 90 days.
+
 ## Operate
 
 A reused port can identify a current occupant without proving it is the failed member. Confirm the original ZFS GUID in that case. The server checks physical overlap with healthy members and repeats phase checks after acquiring cooperative locks. A refusal before submission is recorded separately from a lost reply. A reservation is local and cannot serialize external ZFS changes.
@@ -106,6 +114,8 @@ Open **Status and boot** or run `disk-replace-wizard status rpool` with the affe
 
 The journal distinguishes NOT_STARTED (a known launch refusal), STARTED, UNKNOWN (including lost communication) and EXITED with the exit code. A known refusal requires new approval. A nonzero writer exit blocks automatic recovery. A zero exit still requires phase-specific verification. Status can update the journal but cannot submit a disk write.
 
+For an interrupted operation, after independent manual review and a new boot, the status dialog can offer CLOSE if it proves the original or replacement topology and finds no active writer. Confirm both identifiers and the exact phrase. For a kernel change, RENEW records fresh evidence with the old receipt retained and requires another independent boot. Both actions are journal-only. A missing proof, incomplete state or changed trust evidence requires investigation.
+
 ### What boot verification covers
 
 The wizard lists the registered ESPs before confirmation. `proxmox-boot-tool init` may refresh all of them. Missing entries remain visible as unknown. Before GPT submission, the worker verifies every present registered ESP. It compares kernels and initrds against `/boot`, checks boot entries, and records SHA-256 digests in the private journal. It repeats these checks before boot writes and after initialization. Menu text can change during refresh, while protected binary drift blocks verification. Unsupported configurations can block a replacement before the first write.
@@ -114,7 +124,7 @@ The wizard lists the registered ESPs before confirmation. `proxmox-boot-tool ini
 - **UEFI** requires `efibootmgr -v`, active BootOrder entries matching each ESP PARTUUID and loader path, and no pending BootNext. An existing fallback loader must match the checked binary. The wizard never edits firmware variables to pass a check.
 - **GRUB** supports explicit entries and unambiguous static selection by index. Dynamic menu logic, saved defaults, submenus and unsupported generated configurations may be rejected. **systemd-boot** checks loader.conf, the entry set and recognized firmware entry overrides.
 - **Secure Boot** requires the node's `sbverify` (sbsigntool), SetupMode off and independently provisioned signer certificates at `/etc/disk-replace-wizard/trust/{shim,grub,kernel}.pem`. Use root-owned directories and regular PEM files without group or other write access. Never derive trusted certificates from the disk being checked. Verification is against the configured certificates. Firmware trust stores, revocations and MOK policy still require platform testing. These optional tools and trust anchors are not installed by an upgrade.
-- **Independent boot** remains an operator test. After a controlled lab boot using only the replacement as boot media, restore the healthy mirror and reopen **Status and boot**. The latest operation must still be pinned. The wizard requires a new boot session, matching identities, unchanged evidence, and BootCurrent on the new ESP for UEFI. Confirm both identifiers and the exact BOOT phrase only if the independent test succeeded. BIOS cannot prove disk selection to the OS. The wizard records the operator's statement and never initiates a reboot or offlines a member.
+- **Independent boot** remains an operator test. After a controlled lab boot using only the replacement as boot media, restore the healthy mirror and reopen **Status and boot**. A later operation in a different pool does not invalidate this receipt. The wizard requires a new boot session, matching identities, unchanged evidence, and BootCurrent on the new ESP for UEFI. Confirm both identifiers and the exact BOOT phrase only if the independent test succeeded. BIOS cannot prove disk selection to the OS. The wizard records the operator's statement and never initiates a reboot or offlines a member.
 
 | Last known state | Next step |
 | --- | --- |
@@ -125,6 +135,7 @@ The wizard lists the registered ESPs before confirmation. `proxmox-boot-tool ini
 | BOOT_INITIALIZING | A submitted `init` cannot be repeated. The wizard checks the registry, pool, ESP and boot files without writing to disk. If verification fails, preserve the journal and investigate. After an init exit error, the ESP review action checks the existing result again with fresh confirmations and retains the original error. It cannot run init or format. A confirmed pre-launch refusal returns to ESP_FORMATTED. |
 | NEEDS_REVIEW or LEGACY_REVIEW | Preserve all evidence. Resolve the cause with an independent console. Do not edit or remove the journal to unlock the wizard. |
 | BOOT_VERIFIED | Logical checks passed. The independent test remains pending. Normal upgrades can proceed. |
+| CLOSED_AFTER_REVIEW | A separate administrative acknowledgement ended the workflow. No storage operation was replayed and no boot success was inferred. |
 | COMPLETE | Data verification finished, or a root-mirror test was explicitly confirmed. Historical v0.9 and earlier boot completions are labelled LEGACY_UNVERIFIED. |
 
 Root-only records live under `/var/lib/disk-replace-wizard`. Plans and short-lived proofs live under `/run/disk-replace-wizard`. Preserve the journal across upgrades. SHA-256 detects accidental journal corruption. A privileged user can rewrite both a record and its checksum. The journal includes hardware identifiers and survives package removal. If the root filesystem is lost, the local journal can be lost with it. Export diagnostic evidence securely. Read the [validation scope](docs/VALIDATION.md). The [safety matrix](docs/VALIDATION.md#safety-matrix) maps seven invariants to their tests.

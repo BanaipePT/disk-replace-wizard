@@ -201,3 +201,53 @@ class Audit(unittest.TestCase):
         digest=hashlib.sha256((ROOT/'packaging/disk-replace-wizard.sources').read_bytes()).hexdigest()
         for name in ('README.md','GUIDE.pt-PT.md'):
             self.assertIn(digest,(ROOT/name).read_text())
+
+
+class Integration(unittest.TestCase):
+    def setUp(self):
+        w=self.w=fixtures.Installer()
+        self.addCleanup(w.doCleanups)
+        w.setUp()
+        self.addCleanup(w.tearDown)
+        marker=patch.object(i,'DISABLED',i.ROOT.parent/'disabled')
+        marker.start()
+        self.addCleanup(marker.stop)
+
+    def test_old_apt_hook_signal(self):
+        i.package('package-configure')
+        i.disable()
+        old=i.STATE/'apt-detached'
+        i.ledger.atomic(old,b'1')
+        i.package('package-configure')
+        self.assertTrue(old.exists())
+        self.assertFalse(any(i.installed(n) for n in i.SERVICES))
+        i.package('apt-restore')
+        self.assertFalse(old.exists())
+        self.assertFalse((i.maintenance_root()/'apt-detached').exists())
+        self.assertTrue(all(i.installed(n) for n in i.SERVICES))
+
+    def test_reboot_recovers_in_read_only(self):
+        i.package('package-configure')
+        i.package('apt-detach')
+        self.assertEqual(list(i.ledger.records()),[])
+        with patch.object(i,'run',return_value='install ok unpacked'),self.assertRaises(RuntimeError):
+            i.restore_integration()
+        self.assertFalse(any(i.installed(n) for n in i.SERVICES))
+        with patch.object(i,'run',return_value='install ok installed'):
+            i.restore_integration()
+        self.assertTrue(all(i.installed(n) for n in i.SERVICES))
+        self.assertFalse(i.ledger.lab_enabled(i.STATE))
+
+    def test_registration_receipt_requires_same_invocation(self):
+        i.render()
+        i.STATE.mkdir(exist_ok=True,mode=0o700)
+        (i.STATE/('route-pvedaemon-'+'b'*32)).write_bytes(b'diskreplacewizard\n')
+        with patch.object(i,'run',side_effect=['123','a'*32]),self.assertRaises(FileNotFoundError):
+            self.w.original_check()
+
+    def test_refuse_tampered_recovery_marker(self):
+        path=i.maintenance_root()/'installing'
+        path.symlink_to(i.JS)
+        with patch.object(i,'run',return_value='install ok installed'),self.assertRaises(i.ledger.JournalError):
+            i.restore_integration()
+        self.w.restart.assert_not_called()

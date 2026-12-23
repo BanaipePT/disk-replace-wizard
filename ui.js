@@ -134,7 +134,7 @@
                     r.execution==='EXITED' && Number.isInteger(r.exitCode) && r.exitCode!==0 && r.phrase==='CHECK '+r.target;
                 const admin=(r.adminAction==='close' && r.pending===true || r.adminAction==='renew' && r.phase==='BOOT_VERIFIED' && r.pending===false) &&
                     r.phrase===r.adminAction.toUpperCase()+' '+r.target && !r.proof && !r.reviewProof && !r.attestation;
-                const title=admin?(r.adminAction==='close'?t.close+' · '+t.check:t.refresh+' · '+t.bootTest):attest?t.bootTest:recheck?t.refresh+' · ESP':replace?t.replace:init?'proxmox-boot-tool init':t.esp;
+                const title=admin?(r.adminAction==='close'?t.reviewClose:t.renewBoot):attest?t.bootTest:recheck?t.refresh+' · ESP':replace?t.replace:init?'proxmox-boot-tool init':t.esp;
                 const loader=(init?'INIT ':'')+(r.boot?.includes('systemd-boot')?'systemd-boot ':'GRUB ');
                 const validAction=replace ? /^ZFS [a-zA-Z0-9._-]+ [1-9][0-9]{0,19}$/.test(r.phrase) &&
                     r.phrase.split(' ')[1]===pool && r.esp?.endsWith('-part3') :
@@ -152,10 +152,10 @@
                 const stamp=value=>Number.isFinite(value)?new Date(value*1000).toLocaleString():'';
                 const state=[r.monitor,r.monitor==='STALLED'?t.stalled:'',
                     r.process?'PID '+r.process:'',r.sampledAt?t.refresh+' · '+stamp(r.sampledAt):'',
-                    r.monitor?(r.ioScope==='PID'?'PID I/O · ':'I/O · ')+(stamp(r.lastActivity)||t.unknown):'',r.observedAt?t.refresh+' · '+stamp(r.observedAt):'',r.readonly?t.readonly:'',r.operationPool,r.historical?'↶ '+r.phase:r.phase,stamp(r.lastChange),r.operation,
+                    r.monitor?(r.ioScope==='PID'?'PID I/O · ':'I/O · ')+(stamp(r.lastActivity)||t.unknown):'',r.observedAt?t.refresh+' · '+stamp(r.observedAt):'',r.readonly?t.readonly:'',r.operationPool,r.historical?'↶ '+t.history+' · '+r.phase:r.phase,stamp(r.lastChange),r.operation,
                     Number.isFinite(r.elapsed)?r.elapsed+' s':'',r.worker,r.workerState?'UPID · '+r.workerState:'',r.execution,Number.isInteger(r.exitCode)?'exit '+r.exitCode:'',
                     r.running&&!r.zfs?'ZFS % · '+t.unknown:'',r.uncertain?t.check:'',r.blocked].filter(Boolean);
-                const items=[{xtype:'textareafield',readOnly:true,height:208,value:[...state,...(r.protected||[]),r.historical?'↓ '+t.status:'',r.status].join('\n'),
+                const items=[{xtype:'textareafield',readOnly:true,height:208,value:[...state,...(r.protected||[]),r.historical?'↓ '+t.currentPool:'',r.status].join('\n'),
                     fieldStyle:'font:12px/1.5 monospace;direction:ltr;'}];
                 if(r.independent) {
                     const checks=(r.verified||[]).map(id=>'✓ ESP '+escape(id)+' · kernel / initrd').join('<br>');

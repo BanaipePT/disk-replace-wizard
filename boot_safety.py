@@ -23,7 +23,7 @@ def grub_default(config, allowed):
         return False
     # Only plain, static menu entries. Never silently ignore a device selector,
     # an indirect source, a shell command or a change to the GRUB root.
-    if any(not re.fullmatch(r'''(?:set\s+default=["']?\d+["']?|menuentry\s+["'][^"'{};$]+["']\s*\{|\}|(?:linux|linuxefi|initrd|initrdefi)\s+[^;&|$\\`{}<>]+)''',line) for line in lines):
+    if any(not re.fullmatch(r'''(?:set\s+timeout=\d{1,4}|set\s+default=["']?\d+["']?|menuentry\s+["'][^"'{};$]+["']\s*\{|\}|(?:linux|linuxefi|initrd|initrdefi)\s+[^;&|$\\`{}<>]+)''',line) for line in lines):
         return False
     body=entries[index]
     if re.search(r'(?m)^\s*(if|else|exit|return|halt|reboot|chainloader)\b',body):
