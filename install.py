@@ -317,7 +317,10 @@ def package(action):
             ledger.validate(old)
             require(old.read_bytes()==b'1','Invalid legacy maintenance marker')
             ledger.atomic(maintenance_root()/name,b'1')
-            old.unlink()
+            # APT reads its hooks once, before dpkg unpacks this version.
+            # The 1.0 Post-Invoke hook still tests the volatile path.
+            if name!='apt-detached' or action=='apt-restore':
+                old.unlink()
     if action.endswith('-restore') and not waiting.exists():
         return
     if action=='apt-detach' and not any(installed(n) for n in SERVICES):
