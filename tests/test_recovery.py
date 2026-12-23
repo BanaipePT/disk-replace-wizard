@@ -368,6 +368,16 @@ class Recovery(unittest.TestCase):
         self.assertEqual(len(w.writes),1)
         self.assertFalse(w.web('status')['ready'])
 
+    def test_gpt_alignment_note_with_clean_summary(self):
+        with patch.object(z,'run',return_value='Caution: alignment.\n\nNo problems found. 123 free sectors'):
+            z.verify_gpt(B)
+
+    def test_gpt_reject_incomplete_or_corrupt(self):
+        for report in ('', 'Found 1 problems!', 'Warning! Corrupt backup GPT\nNo problems found.',
+                       'CRC mismatch\nNo problems found.'):
+            with self.subTest(report=report),patch.object(z,'run',return_value=report),self.assertRaises(z.Stop):
+                z.verify_gpt(B)
+
     def test_duplicate_gpt_of_source(self):
         w=self.w
         w.ready()

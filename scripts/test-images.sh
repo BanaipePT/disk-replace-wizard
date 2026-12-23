@@ -26,9 +26,10 @@ from pathlib import Path
 import sys
 import replacement as backend
 base=Path(sys.argv[1])
-assert backend.run('sgdisk','--verify',str(base/'target.img')).startswith('No problems found.')
+print(backend.verify_gpt(str(base/'target.img')))
 esp=str(base/'esp.img')
 backend.run('fsck.fat','-n',esp)
+print(backend.run('mdir','-i',esp,'-b','-s','::/'))
 for mode,loader in [('UEFI','systemd-boot'),('UEFI','GRUB'),('BIOS','GRUB')]:
     backend.verify_files(esp,dict(boot=dict(mode=mode,loader=loader)))
 print('Regular-file GPT and FAT checks passed. No boot or block device test.')

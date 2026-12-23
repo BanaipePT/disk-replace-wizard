@@ -722,11 +722,19 @@ def write_step(r,phase,path,args,validate,part=None,**facts):
         return run(*args,write=True)
 
 
+def verify_gpt(dest):
+    report=run('sgdisk','--verify',dest)
+    # Alignment notes can precede the summary on otherwise valid GPT layouts.
+    check(re.search(r'^No problems found[.]',report,re.M) and not re.search(
+        r'(?im)^(warning|error|problem|invalid|corrupt|found [1-9])|CRC mismatch',report),'GPT inválida.')
+    return report
+
+
 def check_gpt(p):
     f=p['fixed']
     t=f['topology']
     dest=f['destination']
-    check(run('sgdisk','--verify',dest).startswith('No problems found.'),'GPT inválida.')
+    verify_gpt(dest)
     actual=inspect(t['pool'],t['old']['path'],dest,after=p)
     parts=sorted(actual['before']['children'],key=lambda x:x['start'])
     check(not actual['before'].get('fstype') and not any('ufs' in sig.lower() for _,sig in actual['signatures']),
