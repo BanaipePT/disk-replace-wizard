@@ -41,9 +41,10 @@ with tempfile.TemporaryDirectory() as tmp:
             assert z.topology(pool)==before
         assert zp('get','-Ho','value','guid',pool)==guid
         zp('replace',pool,before['old']['guid'],target)
+        zp('wait','-t','replace',pool)
         zp('wait','-t','resilver',pool)
         final=z.rows(zp('status','-P',pool))
-        assert {x[1] for x in final[2:]}=={healthy,target} and all(x[2]=='ONLINE' for x in final)
+        assert {x[1] for x in final[2:]}=={healthy,target} and all(x[2]=='ONLINE' for x in final),final
         assert not untouched(target) and untouched(control)
         print('Live file mirror changed externally, stale topology rejected, selected leaf replaced, control unchanged.')
     finally:

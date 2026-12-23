@@ -130,7 +130,7 @@ def active():
 WRITING={'GPT_WRITING','REPLACE_SUBMITTING','ESP_FORMATTING','BOOT_INITIALIZING'}
 
 
-def persist(record, updated):
+def _persist(record, updated):
     body=encode(updated)
     atomic(path_for(record['id']),encode(dict(record=updated,digest=hashlib.sha256(body).hexdigest())))
     require(read(updated['id'])==updated)
@@ -146,7 +146,7 @@ def process(record, state, pid=None, code=None):
              state in ('EXITED','UNKNOWN')))
     require(type(pid) is int and pid>0 and (type(code) is int if state=='EXITED' else code is None))
     event=dict(event,execution=state,writer=pid,exitCode=code)
-    persist(record,dict(record,events=record['events'][:-1]+[event]))
+    _persist(record,dict(record,events=record['events'][:-1]+[event]))
 
 
 def advance(record, phase, worker=None, **facts):
@@ -158,12 +158,20 @@ def advance(record, phase, worker=None, **facts):
         require(phase=='PREPARED' and not path.exists() and active() is None)
     event=dict(seq=len(record['events'])+1,phase=phase,at=int(time.time()),pid=os.getpid(),
                worker=record.get('worker','') if worker is None else worker)
+    if record['events']:
+        previous=record['events'][-1]
+        if previous.get('execution')=='EXITED':
+            require(previous['exitCode']==0)
+        if record['phase'] in WRITING and phase in ('CANCELLED','GPT_VERIFIED','BOOT_PENDING','ESP_FORMATTED'):
+            if (record['phase'],phase) not in (('GPT_WRITING','GPT_VERIFIED'),('ESP_FORMATTING','ESP_FORMATTED')):
+                require('refused_before_submission' in facts)
     if 'refused_before_submission' in facts:
-        require(facts['refused_before_submission']==record['phase'] and 'execution' not in record['events'][-1])
+        require(facts['refused_before_submission']==record['phase'] and 'execution' not in previous)
+        require(phase==('CANCELLED' if record['events'][-2]['phase']=='PREPARED' else record['events'][-2]['phase']))
         event['refusal']=facts['refused_before_submission']
         event['reason']=facts.get('refusal_reason','VALIDATION')
     updated=dict(record,worker=event['worker'],phase=phase,events=record['events']+[event],facts=record['facts']|facts)
-    persist(record,updated)
+    _persist(record,updated)
 
 def start(snapshot,worker=''):
     # Do not persist runtime credentials, requests or confirmation proofs.

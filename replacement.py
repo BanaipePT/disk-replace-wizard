@@ -689,10 +689,10 @@ def source_profile(t, sources):
               and parts[1]['fstype']=='vfat' and parts[2]['fstype']=='zfs_member'
               and os.path.realpath(t['peers'][0]['path'])=='/dev/'+parts[2]['kname'],
               'GPT de arranque não reconhecida.')
-        return 'boot',dict(detect_boot(parts[1]['uuid']),root=root)
+        return 'boot',detect_boot(parts[1]['uuid']),root
     check(all(not re.search(r'-part\d+$',x['path']) for x in [t['old']]+t['peers']),
           'Pools de dados exigem membros de disco inteiro.')
-    return 'data',''
+    return 'data','',''
 
 
 def inspect(pool, leaf, dest, after=None):
@@ -718,7 +718,7 @@ def inspect(pool, leaf, dest, after=None):
                 physical(member['path'])
     peers=[physical(x['path']) for x in t['peers']]
     distinct_roles(origin,d,[physical(m['path']) for g in t['groups'] for m in g['leaves'] if m['state']=='ONLINE'])
-    profile,report=source_profile(t,peers)
+    profile,report,root=source_profile(t,peers)
     for p in peers:
         check(d['size']>=p['size'] and d['log-sec']==p['log-sec'] and d['phy-sec']==p['phy-sec'],
               'Destino pequeno ou setores incompatíveis.')
@@ -745,7 +745,7 @@ def inspect(pool, leaf, dest, after=None):
                source_parts=[x.get('partuuid') for x in peers[0].get('children',[])],
                destination=dest,device=identity(d),profile=profile,boot=report)
     if report:
-        fixed['root_dataset']=report.pop('root')
+        fixed['root_dataset']=root
     if after:
         check(fixed==after['fixed'], 'Identidade ou pool mudou após GPT. Interrompido.')
     return dict(fixed=fixed,before=d,signatures=signatures)
@@ -934,9 +934,9 @@ def write_step(r,phase,path,args,validate,part=None,**facts):
     previous=r['phase']
     # Logging an intent may involve disk I/O. Repeat the checks AFTER fsync.
     ledger.advance(r,phase,worker=WORKER,**facts)
-    audit_step(r['id'],phase+' · '+path)
     submitted=False
     try:
+        audit_step(r['id'],phase+' · '+path)
         check_tasks()
         validate()
         with reservation(f,path,part):
@@ -955,6 +955,8 @@ def write_step(r,phase,path,args,validate,part=None,**facts):
                 online(f,r['facts']['new_guid'])
             lab_required()
             guard(f)
+            if part is not None:
+                check(os.path.realpath(path)=='/dev/'+part['kname'],'Partição trocada na submissão.')
             submitted=True
             try:
                 return run(*args,write=True,watch=(r['id'],len(r['events']),r))
@@ -1384,6 +1386,8 @@ def verify_files(esp,f):
 def reconcile(r):
     """Only observe storage. Never replay mutations on a status request."""
     f=current_fixed(r)
+    event=r['events'][-1]
+    check(event.get('exitCode') in (None,0),'Comando de escrita terminou com erro. Rever manualmente.')
     if r['phase']=='PREPARED':
         ledger.advance(r,'CANCELLED')
         return
@@ -1486,6 +1490,8 @@ def review(pool,issue=True):
                 if old and not busy:
                     last=max(old,key=lambda x:x['events'][-1]['at'])
                     out.update(phase=last['phase'],operation=last['id'])
+                    if last['events'][-1].get('reason'):
+                        out['execution']=last['events'][-1]['reason']
                 return out
             p=r['snapshot']
             f=p['fixed']
@@ -1499,15 +1505,15 @@ def review(pool,issue=True):
                 state=event.get('execution','UNKNOWN')
                 out['execution']='UNKNOWN' if state=='STARTED' and not busy else state
                 out['exitCode']=event.get('exitCode')
+            if f['topology']['pool']!=pool:
+                out.update(blocked=tr('busy'),status=tr('check'))
+                return out
             if busy:
                 out.update(watch_status(r),workerState=worker_state(event['worker']))
                 out.update(blocked=tr('busy'),status=tr('stalled') if out['monitor']=='STALLED'
                            else tr('busy') if age<STALL_SECONDS else tr('check'))
                 if out.get('zfs'):
                     out['status']+='\n'+out['zfs']
-                return out
-            if f['topology']['pool']!=pool:
-                out.update(blocked=tr('busy'),status=tr('check'))
                 return out
             out.update(status=observation(pool),sourceInfo=p.get('sourceInfo',[]),targetInfo=p.get('targetInfo',[]),
                        source=f['origin']['serial'],target=f['target_ref'],keep=protected_ids(f)[0],

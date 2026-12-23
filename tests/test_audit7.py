@@ -122,8 +122,11 @@ class Audit(unittest.TestCase):
                 events=[dict(phase=x,seq=i+1,at=0,pid=1,worker='') for i,x in enumerate(prefixes[before]+[before,after])]
                 record=dict(version=1,id='c'*32,phase=after,events=events,facts={},worker='',
                             snapshot=dict(fixed=dict(profile='boot' if 'GPT_WRITING' in prefixes[before] else 'data',topology=dict(pool='p'))))
-                z.ledger.persist(record,record) if after in rows[before].split() else self.assertRaises(
-                    z.ledger.JournalError,z.ledger.persist,record,record)
+                if after in rows[before].split():
+                    z.ledger._persist(record,record)
+                else:
+                    with self.assertRaises(z.ledger.JournalError):
+                        z.ledger._persist(record,record)
 
     def test_exited_process_is_not_successful_verification(self):
         w=self.w
@@ -135,6 +138,8 @@ class Audit(unittest.TestCase):
             with self.assertRaises(z.Stop): REAL_RUN('fixture',write=True,watch=(r['id'],2,r))
         event=z.ledger.active()['events'][-1]
         self.assertEqual((event['phase'],event['execution'],event['exitCode']),('GPT_WRITING','EXITED',5))
+        with self.assertRaises(z.Stop): z.reconcile(r)
+        with self.assertRaises(z.ledger.JournalError): z.ledger.advance(r,'GPT_VERIFIED')
         with self.assertRaises(z.ledger.JournalError):
             z.ledger.advance(r,'CANCELLED',refused_before_submission='GPT_WRITING')
 
