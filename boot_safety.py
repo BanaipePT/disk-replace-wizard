@@ -1,6 +1,5 @@
 """Read-only evidence for supported x86 boot configurations. No loader code is evaluated."""
 import hashlib
-import os
 from pathlib import Path
 import re
 import stat

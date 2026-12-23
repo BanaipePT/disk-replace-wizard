@@ -280,3 +280,40 @@ for(const invalid of [{execution:'UNKNOWN'},{execution:'STARTED'},{exitCode:1},{
         assert.equal(s.button('proxmox-boot-tool init'),undefined);
     });
 }
+for(const [field,value] of Object.entries({dest:dest+'2',source:good,target:old,wwn:'other',keep:[target],phrase:'ZFS rpool 22'})){
+    test('late disk binding change '+field,()=>{
+        const s=setup();s.prepare();s.authorize();s.button(s.t.execute).handler();
+        s.approve({[field]:value});
+        assert.equal(s.state.confirm,undefined);
+        assert.equal(s.requests.length,3);
+    });
+}
+for(const field of ['path','serial']){
+    test('ambiguous inventory '+field,()=>{
+        const s=setup();s.btn.handler();
+        const d=s.inventory.choices[0];
+        s.inventory.choices.push({...d,path:dest+'2',serial:target+'2',[field]:d[field]});
+        s.reply(s.inventory);
+        assert.equal(s.find('ComboBox'),undefined);
+        assert.equal(s.alerts.length,1);
+    });
+}
+for(const op of ['attest','recheck']){
+    test('review cannot submit boot or format · '+op,()=>{
+        const s=setup();s.statusBtn.handler();
+        const proof='a'.repeat(48);
+        const state=op==='attest'?{action:'attest',pending:false,phase:'BOOT_VERIFIED',independent:'PENDING',
+            attestation:proof,phrase:'BOOT '+target}:{reviewOnly:true,pending:true,phase:'BOOT_INITIALIZING',
+            execution:'EXITED',exitCode:1,reviewProof:proof,phrase:'CHECK '+target,blocked:'review',uncertain:true};
+        s.reply({lang:'pt',node:'lab-01',pool:'rpool',status:'',ready:false,readonly:true,token,target,source:old,keep:good,...state});
+        const go=s.button(op==='attest'?s.t.bootTest:s.t.refresh+' · ESP');
+        assert.equal(go.disabled,true);
+        for(const [id,value] of [['bootSource',old],['bootTarget',target],['bootConfirm',state.phrase]])
+            s.handles.find(x=>x.itemId===id).setValue(value);
+        s.find('Checkbox').setValue(true);
+        assert.equal(go.disabled,false);go.handler();go.handler();
+        assert.equal(s.requests.length,2);
+        assert.equal(s.requests.at(-1).params.op,op);
+        assert.equal(s.requests.at(-1).params.proof,proof);
+    });
+}

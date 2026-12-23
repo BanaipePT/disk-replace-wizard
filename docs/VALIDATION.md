@@ -41,3 +41,19 @@ Use the tag and release package from the same build. All paths below are relativ
 | I7 | A lost worker or exit code alone cannot establish completion. | `tests/test_audit9.py` covers intent, interrupted worker, communication loss, nonzero exit and zero exit without verified effects at all four write phases. `tests/test_phase_safety.py` checks restart behavior. Real power loss remains a lab test. |
 
 The combined upgrade test installs the prior signed package and synthetic vendor packages inside an offline Debian container. It checks a pending-operation veto, detachment before either vendor pre-install script, one return to the verified read-only interface and preservation of an explicitly disabled installation. Vendor fixtures are signed with an ephemeral test key and excluded from the published archive.
+
+## v1.0 pre-production review
+
+The firmware job boots an isolated GPT image under QEMU TCG with no network. SeaBIOS exercises installed GRUB, while fresh OVMF variables exercise systemd-boot, GRUB and signed shim with Secure Boot enabled. A Linux kernel and a temporary initramfs must run and report the expected mode on the serial console. The Secure Boot test checks the kernel's own enabled message. The job checks the real BIOS boot code indicators, modules and EFI structure. Its firmware and signed Ubuntu binaries differ from physical PVE hosts. These are independent boot-chain tests, separate from the file-backed OpenZFS test. They do not prove an end-to-end Proxmox replacement.
+
+| Scenario | Automated check | Remaining evidence |
+| --- | --- | --- |
+| Late device change | `test_v1.py` removes the candidate, introduces duplicate serials or WWNs, changes GPT and moves a healthy alias at every final write check | Hot removal and hardware controller behavior |
+| Pool identity | A second mirror loses or remaps a link or changes identity. Pool name reuse must not inherit a prior verification. | Multi-controller and RAIDZ lab trials |
+| Wrong default or unhealthy reference | An invalid selected GRUB entry, missing reference kernel and post-refresh corruption must fail. Matching copies that both changed are rejected. | Vendor-generated menu variants and actual ESP refresh |
+| Firmware | Bad EF02, mismatched PARTUUID, inactive BootOrder, wrong BootCurrent, missing trust and unsupported defaults must fail | Physical firmware, db/dbx, MOK, trust anchors and recovery console |
+| Interrupted writes | Failure before and after submission, partial effects, lost replies and review after a failed init | Actual power loss and interrupted resilver on disposable devices |
+| Confirmation and API | Changed path, WWN, protected list, serial, phrase or selection blocks submission. Separate review and attestation actions cannot issue a storage write. | Native UI across supported PVE releases |
+| Maintenance | Signed 0.6, 0.7, 0.8 and 0.9 migrations, pending veto, combined package transaction and disabled preference | Each deployed PVE version and remote console recovery |
+
+Record the host model, controller mode, PVE/kernel versions, firmware settings and recovery method before physical tests. Use only disposable disks with an independent backup and console. Test each member as the only available boot medium, verify the expected root and restored pool, and check control data. Never take a production mirror offline to run this checklist. Keep hardware identifiers and logs private.

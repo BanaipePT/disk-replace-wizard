@@ -968,6 +968,19 @@ def check_tasks():
         for task in tasks),'Tarefas concorrentes ou inventário indisponível.')
 
 
+def healthy_bindings(f):
+    # Recheck the entire protected set after the final ZFS observation.
+    links=aliases()
+    disks=ls()
+    expected=dict(f.get('siblings',{}))
+    expected.update({p['path']:d for p,d in zip(f['topology']['peers'],f['source'])})
+    distinct_roles(f['origin'],f['device'],list(expected.values()))
+    for path,saved in expected.items():
+        matches=[d for d in disks if links.get(path) in paths(d)]
+        check(len(matches)==1 and identity(matches[0])==saved,'Membro saudável alterado antes da escrita.')
+        checkid(matches[0],disks)
+
+
 def write_step(r,phase,path,args,validate,part=None,**facts):
     lab_required()
     f=current_fixed(r)
@@ -994,6 +1007,7 @@ def write_step(r,phase,path,args,validate,part=None,**facts):
                 check(topology(pool)==f['topology'],'Topologia alterada durante a reserva.')
             else:
                 online(f,r['facts']['new_guid'])
+            healthy_bindings(f)
             lab_required()
             guard(f)
             if part is not None:
@@ -1082,7 +1096,10 @@ def execute(p,token):
     validate()
     if f['profile']=='boot':
         with tempfile.TemporaryDirectory(dir=BASE) as folder:
-            baseline=verify_registered(f)
+            try:
+                baseline=verify_registered(f)
+            except (OSError,ValueError,subprocess.TimeoutExpired) as exc:
+                raise Stop('ESP ou ferramenta de arranque indisponível. '+str(exc)) from exc
             backup=folder+'/origem.gpt'
             src=t['peers'][0]['path'].removesuffix('-part3')
             check(os.path.realpath(src)=='/dev/'+f['source'][0]['kname'],'Origem divergente.')
@@ -1517,14 +1534,23 @@ def platform_evidence(f,cfg,paths,current=False):
                   part['partuuid']==cfg['registered'][uuid]['partuuid'],'ESP BIOS divergente.')
             bios=[p for p in disk['children'] if str(p.get('parttype')).lower().startswith('21686148')]
             check(len(bios)==1 and bios[0]['size']>=4096,'EF02 ausente.')
+            modules={}
             for module in ('normal','part_gpt','fat','linux'):
-                fat_read(esp,'/grub/i386-pc/'+module+'.mod',4*1024**2)
-            result[uuid]=boot_safety.bios('/dev/'+disk['kname'],'/dev/'+bios[0]['kname'],check)
+                data=fat_read(esp,'/grub/i386-pc/'+module+'.mod',4*1024**2)
+                modules[module]=hashlib.sha256(data).hexdigest()
+            result[uuid]=dict(modules=modules,code=boot_safety.bios('/dev/'+disk['kname'],'/dev/'+bios[0]['kname'],check))
         return result
     report=run('efibootmgr','-v')
     check(not re.search(r'(?im)^BootNext:',report),'BootNext pendente. Rever UEFI.')
     path=('/EFI/proxmox/shimx64.efi' if cfg['secure'] else '/EFI/proxmox/grubx64.efi'
           if cfg['loader']=='GRUB' else '/EFI/systemd/systemd-bootx64.efi')
+    if cfg['loader']=='systemd-boot':
+        for name in ('LoaderEntryDefault','LoaderEntryOneShot','LoaderEntryPreferred'):
+            variable=Path('/sys/firmware/efi/efivars')/(name+'-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f')
+            if variable.exists():
+                entry=variable.read_bytes()[4:].decode('utf-16-le').rstrip('\0').casefold()
+                check(all(entry in {'proxmox-'+v.lower()+'.conf' for v in vs}
+                          for vs in cfg['versions'].values()),'Seleção EFI não verificada.')
     if cfg['secure']:
         mode=Path('/sys/firmware/efi/efivars/SetupMode-8be4df61-93ca-11d2-aa0d-00e098032b8c').read_bytes()
         check(len(mode)==5 and mode[4]==0,'UEFI SetupMode inválido.')
@@ -1540,6 +1566,8 @@ def verify_registered(f,actual=None,target=None,current=False):
     cfg=actual or f['boot']
     paths={}
     manifest={}
+    check(set(cfg['entries'])=={uid for uid,disk in cfg['registered'].items() if disk},
+          'ESP não verificada.')
     for uuid in sorted(cfg['entries']):
         check(cfg['versions'][uuid]==f['boot']['versions'][f['boot']['uuid'].upper()],
               'Versões divergentes entre ESP.')
@@ -1655,7 +1683,7 @@ def observation(pool):
 
 def boot_report(out,r,issue):
     out.update(independent='PENDING',verified=list(r['facts']['evidence']['files']))
-    if (ledger.ROOT/'active').read_text().strip()!=r['id'] or Path('/proc/sys/kernel/random/boot_id').read_text().strip()==r['facts']['verified_session']:
+    if not (ledger.ROOT/'active').exists() or (ledger.ROOT/'active').read_text().strip()!=r['id'] or Path('/proc/sys/kernel/random/boot_id').read_text().strip()==r['facts']['verified_session']:
         return
     try:
         f=current_fixed(r)
