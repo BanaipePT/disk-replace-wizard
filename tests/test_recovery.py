@@ -217,13 +217,13 @@ class Recovery(unittest.TestCase):
         with self.assertRaises(z.Stop): w.web('boot',**w.action)
         state=w.web('status')
         self.assertEqual(state['phase'],'BOOT_INITIALIZING')
-        self.assertEqual(state['action'],'init')
-        self.assertEqual(state['phrase'],'INIT GRUB DEMONEW0003')
+        self.assertTrue(state['uncertain'])
+        self.assertFalse(state['ready'])
+        self.assertNotIn('proof',state)
         w.hook=lambda *a:None
         with self.assertRaises(z.Stop): w.web('boot',**w.action)
-        w.web('boot',**confirmation(state))
-        self.assertEqual([a[1] for a in w.writes[2:]],['format','init','init'])
-        self.assertFalse(w.web('status')['pending'])
+        self.assertEqual([a[1] for a in w.writes[2:]],['format','init'])
+        self.assertTrue(w.web('status')['pending'])
 
     def test_init_complete_but_verification_interrupted(self):
         w=self.w
@@ -307,7 +307,7 @@ class Recovery(unittest.TestCase):
     def test_permissions_fail_closed(self):
         w=self.w
         marker=z.BASE/'lab-writes'
-        z.ledger.atomic(marker,b'v0.8.0-beta\n')
+        z.ledger.atomic(marker,b'v0.9.0-beta\n')
         self.assertTrue(w.real_lab(z.BASE))
         marker.chmod(0o644)
         with self.assertRaises(z.ledger.JournalError): w.real_lab(z.BASE)

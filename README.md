@@ -3,7 +3,7 @@
   <h1>Disk Replace Wizard</h1>
   <p>Inspect a failed ZFS member, confirm the replacement disk and follow recovery from the Proxmox VE web interface.</p>
   <a href="https://github.com/BanaipePT/disk-replace-wizard/actions/workflows/build.yml"><img alt="Build and test" src="https://github.com/BanaipePT/disk-replace-wizard/actions/workflows/build.yml/badge.svg?branch=main"></a>
-  <p><a href="https://github.com/BanaipePT/disk-replace-wizard/releases/tag/v0.8.0-beta">Download v0.8.0-beta</a> · <a href="GUIDE.pt-PT.md">Guia em português</a> · <a href="#troubleshooting">Troubleshooting</a> · <a href="LICENSE">0BSD</a></p>
+  <p><a href="https://github.com/BanaipePT/disk-replace-wizard/releases/tag/v0.9.0-beta">Download v0.9.0-beta</a> · <a href="GUIDE.pt-PT.md">Guia em português</a> · <a href="#troubleshooting">Troubleshooting</a> · <a href="LICENSE">0BSD</a></p>
 </div>
 
 > [!WARNING]
@@ -63,20 +63,20 @@ This updates other eligible packages too. Schedule maintenance and keep an indep
 
 **First migration from 0.6 or 0.7.** Those packages remove their activation settings before handing over to the installer. Compatible installations will activate read-only even if previously disabled. To keep the extension disabled during that one migration, create an empty root-owned `/etc/disk-replace-wizard.disabled` file before upgrading. From 0.8 onward the disable command records this preference automatically. Lab-write permission and pending confirmation tokens never carry over.
 
-The APT channel retains the original 0.6.0~beta and 0.7.0~beta packages. Older versions remain on GitHub. Removing `/etc/apt/sources.list.d/disk-replace-wizard.sources` and refreshing the index stops following this repository.
+The APT channel retains the original 0.6.0~beta, 0.7.0~beta and 0.8.0~beta packages. Older versions remain on GitHub. Removing `/etc/apt/sources.list.d/disk-replace-wizard.sources` and refreshing the index stops following this repository.
 
 #### Manual installation from a signed release
 
-The [pre-release](https://github.com/BanaipePT/disk-replace-wizard/releases/tag/v0.8.0-beta) provides the signed Debian archive, detached signatures, manifest, and two public keys. The APT key is persistent. A separate one-time signing key authenticates the release. Use an independently verified release fingerprint and a trusted copy of the verification script. Alternatively verify the GitHub build attestation with a recent GitHub CLI before transferring the verified binary. Local builds from `scripts/package.sh` are unsigned.
+The [pre-release](https://github.com/BanaipePT/disk-replace-wizard/releases/tag/v0.9.0-beta) provides the signed Debian archive, detached signatures, manifest, and two public keys. The APT key is persistent. A separate one-time signing key authenticates the release. Use an independently verified release fingerprint and a trusted copy of the verification script. Alternatively verify the GitHub build attestation with a recent GitHub CLI before transferring the verified binary. Local builds from `scripts/package.sh` are unsigned.
 
 ```bash
-gh release download v0.8.0-beta -R BanaipePT/disk-replace-wizard -D verified
+gh release download v0.9.0-beta -R BanaipePT/disk-replace-wizard -D verified
 cd verified
-gh attestation verify disk-replace-wizard_0.8.0-beta_all.deb -R BanaipePT/disk-replace-wizard --source-ref refs/tags/v0.8.0-beta
+gh attestation verify disk-replace-wizard_0.9.0-beta_all.deb -R BanaipePT/disk-replace-wizard --source-ref refs/tags/v0.9.0-beta
 bash ../scripts/verify-release.sh "$TRUSTED_RELEASE_FINGERPRINT"
 ```
 
-On the node, review `dpkg-deb --info ./disk-replace-wizard_0.8.0-beta_all.deb` and install the verified file with `apt install ./disk-replace-wizard_0.8.0-beta_all.deb`.
+On the node, review `dpkg-deb --info ./disk-replace-wizard_0.9.0-beta_all.deb` and install the verified file with `apt install ./disk-replace-wizard_0.9.0-beta_all.deb`.
 
 ### 3. Check the interface
 
@@ -102,7 +102,7 @@ A reused port can identify a current occupant without proving it is the failed m
 
 ### Recover a disconnected operation
 
-Open **Status and boot** or run `disk-replace-wizard status rpool` with the affected pool name. Review the operation ID, pool, task UPID when available, last transition time and raw ZFS state. Elapsed time measures the age of a phase. The worker samples I/O for the writer and its visible Linux descendants at roughly five-second intervals. STALLED means no observed counter change for 120 seconds. Missing or stale samples show UNKNOWN. Short-lived children, kernel tasks and controller activity can be missed. During a long replacement submission the worker also samples read-only ZFS status. The Proxmox UPID is checked against the process start time. None of these diagnostics proves progress, stops a writer or authorizes a retry.
+Open **Status and boot** or run `disk-replace-wizard status rpool` with the affected pool name. Review the operation ID, pool, task UPID when available, last transition time and raw ZFS state. Elapsed time measures the age of a phase. The worker samples I/O for the writer and its visible Linux descendants at roughly five-second intervals. STALLED means no observed counter change for 120 seconds. Missing or stale samples show UNKNOWN. If the process tree is unavailable, PID I/O reports changes observed for the writer alone. The tree remains UNKNOWN and the idle timer resets. Short-lived children, kernel tasks and controller activity can be missed. During a long replacement submission the worker also samples read-only ZFS status. The Proxmox UPID is checked against the process start time. None of these diagnostics proves progress, stops a writer or authorizes a retry.
 
 The journal distinguishes NOT_STARTED (a known launch refusal), STARTED, UNKNOWN (including lost communication) and EXITED with the exit code. A known refusal requires new approval. A nonzero writer exit blocks automatic recovery. A zero exit still requires phase-specific verification. Status can update the journal but cannot submit a disk write.
 
@@ -113,11 +113,12 @@ The ESP confirmation lists UUIDs from `/etc/kernel/proxmox-boot-uuids` and avail
 | GPT_WRITING or GPT_VERIFIED | Verify partition identities and geometry. A fresh confirmation may submit the replacement only. |
 | REPLACE_SUBMITTING or RESILVERING | Check the task and actual ZFS group. Never issue a second replacement on a timeout. |
 | BOOT_PENDING | Confirm the new ESP only after the new member and all healthy peers are verified. |
-| ESP_FORMATTING, ESP_FORMATTED or BOOT_INITIALIZING | An eligible existing FAT volume offers only `init` with a fresh confirmation. An uncertain or inconsistent result stays blocked. |
+| ESP_FORMATTING or ESP_FORMATTED | Verify the new FAT volume. A fresh confirmation can authorize the first `init` without formatting again. |
+| BOOT_INITIALIZING | A submitted `init` cannot be repeated. The wizard checks the registry, pool, ESP and boot files without writing to disk. If verification fails, preserve the journal and investigate. A confirmed pre-launch refusal returns to ESP_FORMATTED. |
 | NEEDS_REVIEW or LEGACY_REVIEW | Preserve all evidence. Resolve the cause with an independent console. Do not edit or remove the journal to unlock the wizard. |
 | COMPLETE | Logical checks passed. Test independent boot on each disk before relying on redundancy. |
 
-Root-only records live under `/var/lib/disk-replace-wizard`. Plans and short-lived proofs live under `/run/disk-replace-wizard`. Preserve the journal across upgrades. SHA-256 detects accidental journal corruption. A privileged user can rewrite both a record and its checksum. The journal includes hardware identifiers and survives package removal. If the root filesystem is lost, the local journal can be lost with it. Export diagnostic evidence securely. Read the [validation scope](docs/VALIDATION.md).
+Root-only records live under `/var/lib/disk-replace-wizard`. Plans and short-lived proofs live under `/run/disk-replace-wizard`. Preserve the journal across upgrades. SHA-256 detects accidental journal corruption. A privileged user can rewrite both a record and its checksum. The journal includes hardware identifiers and survives package removal. If the root filesystem is lost, the local journal can be lost with it. Export diagnostic evidence securely. Read the [validation scope](docs/VALIDATION.md). The [safety matrix](docs/VALIDATION.md#safety-matrix) maps seven invariants to their tests.
 
 ### Optional recovery snapshots
 
@@ -203,7 +204,7 @@ bash scripts/package.sh &&
 (cd dist && sha256sum -c SHA256SUMS)
 ```
 
-The [workflow](.github/workflows/build.yml) tests the main branch and pull requests, then builds and inspects the package. The badge tracks the main branch. A push of the exact beta tag to the original public repository publishes the verified package and checksum as a pre-release. Only the approved tag can use the archive signing environment. See [release operations](docs/PUBLISHING.md). The internal Debian version `0.8.0~beta` sorts before the stable version.
+The [workflow](.github/workflows/build.yml) tests the main branch and pull requests, then builds and inspects the package. The badge tracks the main branch. A push of the exact beta tag to the original public repository publishes the verified package and checksum as a pre-release. Only the approved tag can use the archive signing environment. See [release operations](docs/PUBLISHING.md). The internal Debian version `0.9.0~beta` sorts before the stable version.
 
 ## License and branding
 

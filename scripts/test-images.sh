@@ -6,6 +6,8 @@ tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 truncate -s 256M "$tmp/source.img" "$tmp/target.img"
 sgdisk -n 1:2048:+1M -t 1:ef02 -n 2:0:+64M -t 2:ef00 -n 3:0:0 -t 3:bf01 "$tmp/source.img"
+truncate -s 256M "$tmp/control.img"
+sha256sum "$tmp/source.img" "$tmp/control.img" > "$tmp/untouched"
 sgdisk --backup="$tmp/template.gpt" "$tmp/source.img"
 sgdisk --load-backup="$tmp/template.gpt" --randomize-guids "$tmp/target.img"
 for idx in 1 2 3; do
@@ -58,6 +60,15 @@ put('loader/entries/proxmox-test.conf',b'linux /EFI/proxmox/test/vmlinuz-test\ni
 import shutil
 backend.UUID_DIR=base
 shutil.copyfile(esp,base/'CAFE-0101')
+import hashlib
+peer=base/'CAFE-0101'
+def digest(path):
+    h=hashlib.sha256()
+    with path.open('rb') as f:
+        for chunk in iter(lambda:f.read(1024*1024),b''):
+            h.update(chunk)
+    return h.digest()
+reference=digest(peer)
 run('fsck.fat','-n',esp)
 for mode,loader in [('UEFI','systemd-boot'),('UEFI','GRUB'),('BIOS','GRUB')]:
     cfg=dict(mode=mode,loader=loader,secure=mode=='UEFI' and loader=='GRUB',uuid='CAFE-0101',versions={'CAFE-0101':['test']})
@@ -74,5 +85,7 @@ for mode,loader in [('UEFI','systemd-boot'),('UEFI','GRUB'),('BIOS','GRUB')]:
         else:
             raise AssertionError('Accepted changed initrd')
     put(name,original)
+    assert digest(peer)==reference
 print('Verified regular-file GPT, FAT, binary pairs and 12 negative cases. No physical boot.')
 PY
+sha256sum -c "$tmp/untouched"

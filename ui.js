@@ -130,13 +130,15 @@
                     r.phrase.split(' ')[1]===pool && r.esp?.endsWith('-part3') :
                     (init || r.action==='format') && r.phrase===loader+r.target && r.esp?.endsWith('-part2');
                 const scope=typeof r.espNotice==='string' && /\nESP [A-F0-9]{4}-[A-F0-9]{4} · /.test(r.espNotice);
-                const ready=validAction && (replace || scope) && !r.monitor && r.keep && r.keep!==r.source && r.keep!==r.target && !r.readonly && !r.uncertain && !r.running && !r.blocked &&
+                const recoverable=!['UNKNOWN','STARTED'].includes(r.execution) &&
+                    (r.exitCode==null || r.exitCode===0) && r.phase!=='BOOT_INITIALIZING';
+                const ready=recoverable && validAction && (replace || scope) && !r.monitor && r.keep && r.keep!==r.source && r.keep!==r.target && !r.readonly && !r.uncertain && !r.running && !r.blocked &&
                     r.ready===true && r.pending===true && /^[a-f0-9]{48}$/.test(r.proof) &&
                     /^[a-f0-9]{32}$/.test(r.token) && r.target && r.source && r.source!==r.target;
                 const stamp=value=>Number.isFinite(value)?new Date(value*1000).toLocaleString():'';
                 const state=[r.monitor,r.monitor==='STALLED'?t.stalled:'',
                     r.process?'PID '+r.process:'',r.sampledAt?t.refresh+' · '+stamp(r.sampledAt):'',
-                    r.monitor?'I/O · '+(stamp(r.lastActivity)||t.unknown):'',r.observedAt?t.refresh+' · '+stamp(r.observedAt):'',r.readonly?t.readonly:'',r.operationPool,r.phase,stamp(r.lastChange),r.operation,
+                    r.monitor?(r.ioScope==='PID'?'PID I/O · ':'I/O · ')+(stamp(r.lastActivity)||t.unknown):'',r.observedAt?t.refresh+' · '+stamp(r.observedAt):'',r.readonly?t.readonly:'',r.operationPool,r.phase,stamp(r.lastChange),r.operation,
                     Number.isFinite(r.elapsed)?r.elapsed+' s':'',r.worker,r.workerState?'UPID · '+r.workerState:'',r.execution,Number.isInteger(r.exitCode)?'exit '+r.exitCode:'',
                     r.running&&!r.zfs?'ZFS % · '+t.unknown:'',r.uncertain?t.check:'',r.blocked].filter(Boolean);
                 const items=[{xtype:'textareafield',readOnly:true,height:208,value:[...state,r.status].join('\n'),

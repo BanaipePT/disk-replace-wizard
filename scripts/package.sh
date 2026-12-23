@@ -3,15 +3,15 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p dist
-file=disk-replace-wizard_0.8.0-beta_all.deb
+file=disk-replace-wizard_0.9.0-beta_all.deb
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 export SOURCE_DATE_EPOCH=1782864000
 python3 build.py "$tmp/$file"
 test "$(dpkg-deb -f "$tmp/$file" Package)" = disk-replace-wizard
-test "$(dpkg-deb -f "$tmp/$file" Version)" = '0.8.0~beta'
-dpkg --compare-versions '0.8.0~beta' gt '0.7.0~beta'
-dpkg --compare-versions '0.8.0~beta' lt '0.8.0'
+test "$(dpkg-deb -f "$tmp/$file" Version)" = '0.9.0~beta'
+dpkg --compare-versions '0.9.0~beta' gt '0.8.0~beta'
+dpkg --compare-versions '0.9.0~beta' lt '0.9.0'
 dpkg-deb --raw-extract "$tmp/$file" "$tmp/root"
 (
     cd "$tmp/root"

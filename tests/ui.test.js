@@ -271,3 +271,12 @@ test('worker, exit code and real scan observations are separate',()=>{
   for(const part of ['18.5%','UPID · RUNNING','EXITED','exit 1']) assert.ok(text.includes(part));
   assert.equal(s.button(s.t.esp),undefined);
 });
+for(const invalid of [{execution:'UNKNOWN'},{execution:'STARTED'},{exitCode:1},{phase:'BOOT_INITIALIZING'}]){
+    test('reject init despite inconsistent proof '+JSON.stringify(invalid),()=>{
+        const s=setup();s.statusBtn.handler();
+        s.reply({lang:'pt',node:'lab-01',pool:'rpool',status:'',ready:true,pending:true,
+            token,proof:'a'.repeat(48),target,source:old,keep:good,espNotice:'Sync\nESP CAFE-0101 · TEST',esp:dest+'-part2',
+            boot:'BIOS · GRUB',action:'init',phrase:'INIT GRUB '+target,...invalid});
+        assert.equal(s.button('proxmox-boot-tool init'),undefined);
+    });
+}

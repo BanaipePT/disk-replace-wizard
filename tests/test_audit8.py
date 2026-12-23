@@ -32,7 +32,7 @@ class Packaging(unittest.TestCase):
 
     def test_upgrade_active_resets_plans_and_lab(self):
         i.package('package-configure')
-        i.ledger.atomic(i.STATE/'lab-writes',b'v0.8.0-beta\n')
+        i.ledger.atomic(i.STATE/'lab-writes',b'v0.9.0-beta\n')
         (i.STATE/('1'*48+'.web')).touch()
         i.package('package-detach')
         self.assertFalse(any(i.installed(n) for n in i.SERVICES))

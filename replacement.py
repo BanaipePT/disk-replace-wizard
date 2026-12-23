@@ -120,6 +120,25 @@ def process_identity(folder):
     return int(fields[1]),int(fields[19])  # parent and start time in clock ticks
 
 
+def process_sample(pid,parent=None,tree=True):
+    folder=PROC/str(pid)
+    identity=process_identity(folder)
+    if parent is not None and identity[0]!=parent:
+        raise ValueError('Parent changed')
+    fields=dict(line.split(': ',1) for line in (folder/'io').read_text().splitlines())
+    values=tuple(int(fields[k]) for k in ('read_bytes','write_bytes','rchar','wchar'))
+    children=set()
+    if tree:
+        for thread in (folder/'task').iterdir():
+            children.update(map(int,(thread/'children').read_text().split()))
+    if identity!=process_identity(folder):
+        raise ValueError('Process changed')
+    return (identity[1],*values),children
+
+
+SAMPLE_ERRORS=(OSError,ValueError,KeyError,IndexError)
+
+
 def io_counters(pid):
     # Collect each live process once. Compare samples without summing child totals.
     queue=[(pid,None)]
@@ -131,19 +150,10 @@ def io_counters(pid):
                 continue
             if len(observed)>=256:
                 return None
-            folder=PROC/str(current)
-            owner,started=process_identity(folder)
-            if parent is not None and owner!=parent:
-                return None
-            fields=dict(line.split(': ',1) for line in (folder/'io').read_text().splitlines())
-            values=tuple(int(fields[k]) for k in ('read_bytes','write_bytes','rchar','wchar'))
-            for thread in (folder/'task').iterdir():
-                queue.extend((int(k),current) for k in (thread/'children').read_text().split())
-            if (owner,started)!=process_identity(folder):
-                return None
-            observed[current]=(started,*values)
+            observed[current],children=process_sample(current,parent)
+            queue.extend((child,current) for child in children)
         return observed
-    except (OSError,ValueError,KeyError,IndexError):
+    except SAMPLE_ERRORS:
         return None
 
 
@@ -182,12 +192,25 @@ def monitor_process(proc,watch):
     record=watch[2] if len(watch)>2 else None
     path=watch_file(operation)
     counters=None
+    writer=None
     last=None
     initial=started=time.monotonic()
     while True:
         now=time.monotonic()
         observed=int(time.time())
         sample=io_counters(proc.pid)
+        # Parent-only I/O is useful evidence on kernels without task/children.
+        # It cannot establish that the tree is idle or that the write succeeded.
+        if sample is None:
+            try:
+                current,_=process_sample(proc.pid,tree=False)
+            except SAMPLE_ERRORS:
+                current=None
+            if writer and current and writer[0]==current[0] and writer!=current:
+                last=observed
+            writer=current
+        else:
+            writer=None
         if sample is None or counters is None:
             started=now
         elif sample!=counters:
@@ -197,6 +220,8 @@ def monitor_process(proc,watch):
         state='UNKNOWN' if sample is None else 'STALLED' if now-started>=STALL_SECONDS else 'RUNNING'
         data=dict(sequence=sequence,process=proc.pid,monitor=state,lastActivity=last,sampledAt=observed,
                   idleSeconds=max(0,int(now-started)),sampleClock=now)
+        if sample is None:
+            data['ioScope']='PID' if writer else 'UNKNOWN'
         if record and now-initial>=SAMPLE_SECONDS and record['phase']=='REPLACE_SUBMITTING':
             data['zfs']=zfs_sample(record['snapshot']['fixed']['topology']['pool'])
         try:
@@ -216,7 +241,7 @@ def watch_status(r):
         ledger.validate(path)
         item=json.loads(path.read_bytes())
         if item['sequence']==len(r['events']) and 0<=time.monotonic()-item['sampleClock']<=3*SAMPLE_SECONDS:
-            return {k:item[k] for k in ('process','monitor','lastActivity','sampledAt','idleSeconds')} | dict(zfs=item.get('zfs',''))
+            return {k:item[k] for k in ('process','monitor','lastActivity','sampledAt','idleSeconds')} | dict(zfs=item.get('zfs',''),ioScope=item.get('ioScope',''))
     except (OSError,ValueError,KeyError,TypeError,ledger.JournalError):
         pass
     return dict(monitor='UNKNOWN')
@@ -1476,7 +1501,7 @@ def next_action(r):
         parts,gpt=check_gpt(r['snapshot'])
         check(gpt==r['facts']['gpt'] and [x['partuuid'] for x in parts]==f['newparts'],'Partições divergentes.')
         return 'replace',phrase(r['snapshot']),f
-    check(phase in ('BOOT_PENDING','ESP_FORMATTED','BOOT_INITIALIZING'),
+    check(phase in ('BOOT_PENDING','ESP_FORMATTED'),
           'Resultado incerto. Rever manualmente.')
     online(f,r['facts']['new_guid'])
     if phase=='BOOT_PENDING':
@@ -1557,6 +1582,13 @@ def review(pool,issue=True):
                        esp=f['destination']+('-part2' if f['profile']=='boot' else ''))
             try:
                 reconcile(r)
+                # Reconciliation can prove the postcondition of an interrupted
+                # write. Do not mix the previous command with the new phase.
+                if r['phase']!=out['phase']:
+                    out.pop('execution',None)
+                    out.pop('exitCode',None)
+                    event=r['events'][-1]
+                    out.update(phase=r['phase'],lastChange=event['at'],elapsed=0,worker=event['worker'])
                 if r['phase'] in ledger.TERMINAL:
                     out.update(pending=False,phase=r['phase'])
                     return out

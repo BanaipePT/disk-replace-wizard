@@ -1,4 +1,4 @@
-# Validation scope for v0.8.0-beta
+# Validation scope for v0.9.0-beta
 
 Use a disposable lab node only. The default installation permits inspection. Each release build runs the tests in a fresh environment. See the workflow for the exact revision and logs.
 
@@ -25,3 +25,19 @@ In hosted CI the lock test creates one private regular file, attaches it as a re
 The release job verifies the embedded origin signature with debsig-verify, checks detached signatures and requires rejection of the wrong fingerprint, a changed .deb and a changed manifest. An isolated APT test refreshes signed metadata, downloads the candidate and compares the entire file. A separate post-deployment check repeats this over HTTPS with the published deb822 source. The download checks install nothing. A separate offline Debian container runs real apt-get and dpkg with simulated PVE dependencies, service restarts and a proxy filesystem view. It checks automatic detachment before activation, an interrupted upgrade veto, reinstallation, disabled preference, read-only reset, UI toolkit transactions and removal. This is not a full Proxmox VM.
 
 Tests for the fourth review also inject EMFILE and ENFILE before and after each writer launch, impose a low descriptor limit in a disposable process, compare synthetic EFI binaries and exercise journal exports. Four injected interruptions append markers to regular files representing the selected devices. SHA-256 checks ensure the protected fixtures stay unchanged during simulated recovery. In a real pool, normal metadata writes prevent expecting identical raw hashes on active members.
+
+## Safety matrix
+
+Use the tag and release package from the same build. All paths below are relative to that revision. Run `bash testar.sh` for the unit tests and inspect the tagged GitHub Actions run for the isolated integration tests.
+
+| ID | Required behavior | Evidence and limits |
+| --- | --- | --- |
+| I1 | The destination must be physically distinct from every healthy member. | `tests/test_phase_safety.py` rejects healthy aliases, including during recovery. `tests/test_audit7.py` swaps devices before submission. Uncooperative external writers and hardware changes after the last check remain possible. |
+| I2 | The old GUID must belong to the selected failed leaf in the planned pool. | `tests/test_core.py` checks the GUID and command arguments. `scripts/test-zfs.sh` checks the stale topology and a real file-backed replacement. |
+| I3 | A hardware change invalidates authorization. | `tests/test_audit7.py` exercises SATA permutations and NVMe changes. `tests/test_recovery.py` covers reboot, identity and peer changes. Weak identity after reboot blocks recovery. |
+| I4 | An unknown outcome cannot authorize a repeated write. | `tests/test_audit9.py` checks the journal, API, direct recovery and stale confirmation. `tests/ui.test.js` refuses contradictory authorizations. Only confirmed pre-submission refusal permits another attempt. A verified postcondition may allow the next distinct action. |
+| I5 | Explicit formatting is restricted to the selected new ESP. | `tests/test_audit8.py` checks target paths and protected file hashes. `scripts/test-images.sh` checks the original GPT, reference ESP and control image. Proxmox initialization can synchronize all registered ESPs. |
+| I6 | A boot operation requires successful boot checks before COMPLETE. | `tests/test_audit9.py` prevents direct completion at ZFS verification and rejects an altered initrd after interruption. `tests/test_audit8.py` covers invalid EFI files. Data-only operations have no boot step. Physical boot requires separate tests. |
+| I7 | A lost worker or exit code alone cannot establish completion. | `tests/test_audit9.py` covers intent, interrupted worker, communication loss, nonzero exit and zero exit without verified effects at all four write phases. `tests/test_phase_safety.py` checks restart behavior. Real power loss remains a lab test. |
+
+The combined upgrade test installs the prior signed package and synthetic vendor packages inside an offline Debian container. It checks a pending-operation veto, detachment before either vendor pre-install script, one return to the verified read-only interface and preservation of an explicitly disabled installation. Vendor fixtures are signed with an ephemeral test key and excluded from the published archive.

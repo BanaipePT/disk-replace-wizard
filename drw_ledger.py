@@ -159,6 +159,16 @@ def advance(record, phase, worker=None, **facts):
     event=dict(seq=len(record['events'])+1,phase=phase,at=int(time.time()),pid=os.getpid(),
                worker=record.get('worker','') if worker is None else worker)
     if record['events']:
+        # Read historical v1 journals, including old init retries. Never append
+        # a second submission unless the previous attempt was proven unsubmitted.
+        if phase in WRITING:
+            for index,prior in enumerate(record['events']):
+                if prior['phase']==phase:
+                    require('execution' not in prior and index+1<len(record['events'])
+                            and record['events'][index+1].get('refusal')==phase)
+        if phase=='COMPLETE':
+            profile=record['snapshot']['fixed']['profile']
+            require((profile,record['phase']) in (('data','ZFS_VERIFIED'),('boot','BOOT_INITIALIZING')))
         previous=record['events'][-1]
         if previous.get('execution')=='EXITED':
             require(previous['exitCode']==0)
@@ -187,4 +197,4 @@ def lab_enabled(base):
     if not marker.exists():
         return False
     validate(marker)
-    return marker.read_bytes()==b'v0.8.0-beta\n'
+    return marker.read_bytes()==b'v0.9.0-beta\n'

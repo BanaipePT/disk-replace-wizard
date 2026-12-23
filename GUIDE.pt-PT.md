@@ -1,6 +1,6 @@
 # Disk Replace Wizard • Extensão da Web GUI no servidor
 
-Versão 0.8.0-beta para avaliação em laboratório
+Versão 0.9.0-beta para avaliação em laboratório
 
 O pacote instala o assistente no nó Proxmox VE. A interface é servida pelo pveproxy já existente. Os utilizadores não instalam extensões, scripts ou certificados no navegador. A substituição, as duas autorizações e o acompanhamento do estado ficam na interface. Só a administração do pacote exige acesso root ao nó.
 
@@ -39,11 +39,11 @@ Se o índice estiver desatualizado, executa primeiro `apt-get update`. O upgrade
 
 **Primeira migração da 0.6 ou 0.7** — o pacote antigo apaga a configuração de ativação antes de passar o controlo ao novo instalador. A extensão fica ativa em modo de leitura nos nós compatíveis, mesmo que estivesse desligada. Apenas para a manter desligada nesta migração, cria previamente o ficheiro vazio `/etc/disk-replace-wizard.disabled` como root. A partir da 0.8, o próprio comando de desativação guarda essa preferência. A atualização revoga autorizações temporárias e permissões de escrita de laboratório.
 
-O APT mantém os pacotes assinados 0.6.0~beta e 0.7.0~beta. As versões anteriores ao canal APT continuam no GitHub. Para deixar de acompanhar este canal, remove apenas `/etc/apt/sources.list.d/disk-replace-wizard.sources` e atualiza o índice.
+O APT mantém os pacotes assinados 0.6.0~beta, 0.7.0~beta e 0.8.0~beta. As versões anteriores ao canal APT continuam no GitHub. Para deixar de acompanhar este canal, remove apenas `/etc/apt/sources.list.d/disk-replace-wizard.sources` e atualiza o índice.
 
 ### Alternativa com o pacote avulso
 
-O pacote `disk-replace-wizard_0.8.0-beta_all.deb` da release tem assinatura OpenPGP incorporada e uma assinatura externa. A chave `release-key.asc` é exclusiva da release. A chave `archive.gpg` assina os índices APT. Com uma cópia fidedigna do repositório, descarrega os ficheiros da release para uma pasta vazia e executa aí `bash /caminho/scripts/verify-release.sh "$TRUSTED_RELEASE_FINGERPRINT"` antes de instalar. Usa a impressão digital da release recebida separadamente. Consulta também a verificação de proveniência no README. Depois de verificar, instala com `apt install ./disk-replace-wizard_0.8.0-beta_all.deb`. A ativação é automática.
+O pacote `disk-replace-wizard_0.9.0-beta_all.deb` da release tem assinatura OpenPGP incorporada e uma assinatura externa. A chave `release-key.asc` é exclusiva da release. A chave `archive.gpg` assina os índices APT. Com uma cópia fidedigna do repositório, descarrega os ficheiros da release para uma pasta vazia e executa aí `bash /caminho/scripts/verify-release.sh "$TRUSTED_RELEASE_FINGERPRINT"` antes de instalar. Usa a impressão digital da release recebida separadamente. Consulta também a verificação de proveniência no README. Depois de verificar, instala com `apt install ./disk-replace-wizard_0.9.0-beta_all.deb`. A ativação é automática.
 
 Se precisares de diagnosticar uma falha, usa `disk-replace-wizard-plugin status` e `disk-replace-wizard-plugin check`. Após corrigir a incompatibilidade podes reativar com `disk-replace-wizard-plugin enable`.
 
@@ -134,7 +134,9 @@ O registo distingue NOT_STARTED (falha confirmada no arranque do comando), START
 
 - Em `GPT_WRITING`, o assistente valida a tabela existente. Em `GPT_VERIFIED`, pode pedir nova confirmação apenas para o replace.
 - Em `REPLACE_SUBMITTING` ou `RESILVERING`, verifica a tarefa e os membros da pool. Não repitas a substituição.
-- Depois da formatação, se a ESP puder ser validada, a ação `proxmox-boot-tool init` pede nova confirmação sem voltar a formatar. O assistente verifica o registo do UUID, o sistema de ficheiros e as entradas do GRUB ou systemd-boot. Confirma o conjunto de versões, os caminhos explícitos, a raiz ZFS e o conteúdo integral de cada kernel e initrd contra `/boot`. Em UEFI valida também a arquitetura x86-64, as secções e o ponto de entrada PE. Compara os ficheiros EFI necessários com os da ESP saudável. Versões diferentes podem bloquear a conclusão mesmo que sejam ambas legítimas. Estas verificações não validam a cadeia de confiança Secure Boot. Configurações personalizadas podem ficar bloqueadas. Uma ESP inconsistente fica bloqueada.
+- Quando o sistema não permite observar os processos descendentes, o estado mantém-se em `UNKNOWN`. A indicação `PID I/O` refere-se apenas à atividade observada no processo principal.
+- Em `BOOT_INITIALIZING`, uma falha de comunicação não permite repetir o `init`. O assistente volta a verificar a pool, o registo das ESP e os ficheiros. Se não conseguir verificar o resultado, mantém o bloqueio. Uma recusa confirmada antes de lançar o processo permite voltar à fase anterior e pedir nova confirmação. Consulta a [matriz de segurança](docs/VALIDATION.md#safety-matrix).
+- Depois da formatação, se a ESP puder ser validada e o comando ainda não tiver sido submetido, a ação `proxmox-boot-tool init` pede nova confirmação sem voltar a formatar. O assistente verifica o registo do UUID, o sistema de ficheiros e as entradas do GRUB ou systemd-boot. Confirma o conjunto de versões, os caminhos explícitos, a raiz ZFS e o conteúdo integral de cada kernel e initrd contra `/boot`. Em UEFI valida também a arquitetura x86-64, as secções e o ponto de entrada PE. Compara os ficheiros EFI necessários com os da ESP saudável. Versões diferentes podem bloquear a conclusão mesmo que sejam ambas legítimas. Estas verificações não validam a cadeia de confiança Secure Boot. Configurações personalizadas podem ficar bloqueadas. Uma ESP inconsistente fica bloqueada.
 - Após reiniciar o nó, uma identificação apenas por porta é insuficiente. Confirma fisicamente qualquer dúvida. Em `NEEDS_REVIEW` ou `LEGACY_REVIEW`, preserva o histórico e usa a consola independente. Não apagues os registos para desbloquear o assistente.
 - `COMPLETE` indica o fim das verificações lógicas. Continua a ser necessário testar o arranque com cada disco separadamente.
 
