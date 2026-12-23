@@ -221,3 +221,49 @@ time.sleep(.07)
             self.assertEqual(z.run(sys.executable,'-I','-c',script,str(z.BASE/'lock'),
                                    write=True,watch=(self.record['id'],1)),'locked')
             self.assertFalse(z.watch_file(self.record['id']).exists())
+
+
+class Interrupted(BaseException):
+    """Simulated process disappearance immediately after a journal commit."""
+
+
+def interrupt_after(phase,expected_count):
+    def trial(self):
+        w=self.w
+        original=z.ledger.advance
+        def persist_then_stop(record,state,**facts):
+            original(record,state,**facts)
+            if state==phase:
+                raise Interrupted
+        with patch.object(z.ledger,'advance',side_effect=persist_then_stop),self.assertRaises(Interrupted):
+            if phase=='RESILVERING':
+                w.ready()
+                w.apply()
+                w.s=w.s.replace(OLD,B+'-part3').replace('REMOVED','ONLINE').replace('DEGRADED','ONLINE')
+                w.s=w.s.replace('resilvered','resilver in progress')
+                w.web('status')
+            else:
+                w.boot_web()
+                w.web('boot',**w.action)
+        r=next(z.ledger.records())
+        self.assertEqual(r['phase'],phase)
+        self.assertEqual(len(w.writes),expected_count)
+        with tempfile.TemporaryDirectory() as runtime,patch.object(z,'BASE',Path(runtime)):
+            w.boot_id='restart'
+            w.seq='333'
+            z.ledger.lab_enabled.side_effect=w.real_lab
+            for _ in range(2):
+                review=w.web('status')
+                self.assertFalse(review['ready'])
+                self.assertEqual(review['operation'],r['id'])
+                self.assertNotIn('proof',review)
+                self.assertEqual(review['pending'],phase not in ('PREPARED','COMPLETE'))
+            self.assertEqual(len(w.writes),expected_count)
+    return trial
+
+
+for phase,total in [('PREPARED',0),('GPT_WRITING',0),('GPT_VERIFIED',1),
+                    ('REPLACE_SUBMITTING',1),('RESILVERING',2),('ZFS_VERIFIED',2),
+                    ('BOOT_PENDING',2),('ESP_FORMATTING',2),('ESP_FORMATTED',3),
+                    ('BOOT_INITIALIZING',3),('COMPLETE',4)]:
+    setattr(PhaseSafety,'test_restart_after_'+phase.lower(),interrupt_after(phase,total))
