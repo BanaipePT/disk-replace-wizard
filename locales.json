@@ -7,7 +7,7 @@
     "serial": "Serial number",
     "type": "Type exactly",
     "erase": "All data on the target will be lost.",
-    "ack": "I verified both serials and backups. I authorize erasing the unused target.",
+    "ack": "I verified both identifiers and backups. I authorize erasing the unused target.",
     "preview": "Simulate",
     "close": "Close",
     "execute": "Start replacement",
@@ -33,7 +33,8 @@
     "esp": "Format the new ESP",
     "refresh": "Refresh",
     "dark": "Dark",
-    "light": "Light"
+    "light": "Light",
+    "readonly": "Read-only"
   },
   "pt": {
     "replace": "Substituir disco",
@@ -43,7 +44,7 @@
     "serial": "Número de série",
     "type": "Escreve exatamente",
     "erase": "Todos os dados do destino serão perdidos.",
-    "ack": "Verifiquei ambas as séries e os backups. Autorizo apagar o destino e confirmei que está livre.",
+    "ack": "Verifiquei os dois identificadores e os backups. Autorizo apagar o destino e confirmei que está livre.",
     "preview": "Simular",
     "close": "Fechar",
     "execute": "Iniciar substituição",
@@ -69,7 +70,8 @@
     "esp": "Formatar a nova ESP",
     "refresh": "Atualizar",
     "dark": "Escuro",
-    "light": "Claro"
+    "light": "Claro",
+    "readonly": "Só de leitura"
   },
   "pt_BR": {
     "replace": "Substituir disco",
@@ -79,7 +81,7 @@
     "serial": "Número de série",
     "type": "Digite exatamente",
     "erase": "Todos os dados do destino serão perdidos.",
-    "ack": "Verifiquei os dois números de série e os backups. Autorizo apagar o destino e confirmei que está livre.",
+    "ack": "Verifiquei os dois identificadores e os backups. Autorizo apagar o destino e confirmei que está livre.",
     "preview": "Simular",
     "close": "Fechar",
     "execute": "Iniciar substituição",
@@ -105,7 +107,8 @@
     "esp": "Formatar a nova ESP",
     "refresh": "Atualizar",
     "dark": "Escuro",
-    "light": "Claro"
+    "light": "Claro",
+    "readonly": "Somente leitura"
   },
   "nl": {
     "replace": "Schijf vervangen",
@@ -115,7 +118,7 @@
     "serial": "Serienummer",
     "type": "Typ exact",
     "erase": "Alle gegevens op de doelschijf gaan verloren.",
-    "ack": "Ik heb beide serienummers en back-ups gecontroleerd en geef toestemming om de ongebruikte doelschijf te wissen.",
+    "ack": "Ik heb beide identificatiecodes en back-ups gecontroleerd en geef toestemming om de ongebruikte doelschijf te wissen.",
     "preview": "Simuleren",
     "close": "Sluiten",
     "execute": "Vervanging starten",
@@ -141,7 +144,8 @@
     "esp": "Nieuwe ESP formatteren",
     "refresh": "Vernieuwen",
     "dark": "Donker",
-    "light": "Licht"
+    "light": "Licht",
+    "readonly": "Alleen-lezen"
   },
   "de": {
     "replace": "Datenträger ersetzen",
@@ -151,7 +155,7 @@
     "serial": "Seriennummer",
     "type": "Genau eingeben",
     "erase": "Alle Daten auf dem Ziel gehen verloren.",
-    "ack": "Beide Seriennummern und Sicherungen geprüft. Ich erlaube das Löschen des unbenutzten Ziels.",
+    "ack": "Beide Kennungen und Sicherungen geprüft. Ich erlaube das Löschen des unbenutzten Ziels.",
     "preview": "Simulieren",
     "close": "Schließen",
     "execute": "Austausch starten",
@@ -177,7 +181,8 @@
     "esp": "Neue ESP formatieren",
     "refresh": "Aktualisieren",
     "dark": "Dunkel",
-    "light": "Hell"
+    "light": "Hell",
+    "readonly": "Schreibgeschützt"
   },
   "es": {
     "replace": "Sustituir disco",
@@ -187,7 +192,7 @@
     "serial": "Número de serie",
     "type": "Escribe exactamente",
     "erase": "Se perderán todos los datos del destino.",
-    "ack": "He comprobado ambas series y las copias de seguridad. Autorizo borrar el destino sin uso.",
+    "ack": "He comprobado ambos identificadores y las copias de seguridad. Autorizo borrar el destino sin uso.",
     "preview": "Simular",
     "close": "Cerrar",
     "execute": "Iniciar sustitución",
@@ -213,7 +218,8 @@
     "esp": "Formatear la nueva ESP",
     "refresh": "Actualizar",
     "dark": "Oscuro",
-    "light": "Claro"
+    "light": "Claro",
+    "readonly": "Solo lectura"
   },
   "fr": {
     "replace": "Remplacer le disque",
@@ -223,7 +229,7 @@
     "serial": "Numéro de série",
     "type": "Saisir exactement",
     "erase": "Toutes les données de la cible seront perdues.",
-    "ack": "J’ai vérifié les deux numéros et les sauvegardes. J’autorise l’effacement de la cible inutilisée.",
+    "ack": "J’ai vérifié les deux identifiants et les sauvegardes. J’autorise l’effacement de la cible inutilisée.",
     "preview": "Simuler",
     "close": "Fermer",
     "execute": "Lancer le remplacement",
@@ -249,7 +255,8 @@
     "esp": "Formater la nouvelle ESP",
     "refresh": "Actualiser",
     "dark": "Sombre",
-    "light": "Clair"
+    "light": "Clair",
+    "readonly": "Lecture seule"
   },
   "it": {
     "replace": "Sostituisci disco",
@@ -259,7 +266,7 @@
     "serial": "Numero di serie",
     "type": "Digita esattamente",
     "erase": "Tutti i dati di destinazione andranno persi.",
-    "ack": "Ho verificato i numeri di serie e i backup. Autorizzo la cancellazione della destinazione inutilizzata.",
+    "ack": "Ho verificato i identificativi e i backup. Autorizzo la cancellazione della destinazione inutilizzata.",
     "preview": "Simula",
     "close": "Chiudi",
     "execute": "Avvia sostituzione",
@@ -285,7 +292,8 @@
     "esp": "Formatta la nuova ESP",
     "refresh": "Aggiorna",
     "dark": "Scuro",
-    "light": "Chiaro"
+    "light": "Chiaro",
+    "readonly": "Sola lettura"
   },
   "pl": {
     "replace": "Wymień dysk",
@@ -295,7 +303,7 @@
     "serial": "Numer seryjny",
     "type": "Wpisz dokładnie",
     "erase": "Wszystkie dane na dysku docelowym zostaną utracone.",
-    "ack": "Sprawdzono oba numery i kopie zapasowe. Zezwalam na wymazanie nieużywanego dysku docelowego.",
+    "ack": "Sprawdzono oba identyfikatory i kopie zapasowe. Zezwalam na wymazanie nieużywanego dysku docelowego.",
     "preview": "Symuluj",
     "close": "Zamknij",
     "execute": "Rozpocznij wymianę",
@@ -321,7 +329,8 @@
     "esp": "Sformatuj nową ESP",
     "refresh": "Odśwież",
     "dark": "Ciemny",
-    "light": "Jasny"
+    "light": "Jasny",
+    "readonly": "Tylko do odczytu"
   },
   "ru": {
     "replace": "Заменить диск",
@@ -331,7 +340,7 @@
     "serial": "Серийный номер",
     "type": "Введите точно",
     "erase": "Все данные на целевом диске будут потеряны.",
-    "ack": "Оба номера и резервные копии проверены. Разрешаю стереть неиспользуемый целевой диск.",
+    "ack": "Оба идентификатора и резервные копии проверены. Разрешаю стереть неиспользуемый целевой диск.",
     "preview": "Симуляция",
     "close": "Закрыть",
     "execute": "Начать замену",
@@ -357,7 +366,8 @@
     "esp": "Форматировать новый ESP",
     "refresh": "Обновить",
     "dark": "Тёмная",
-    "light": "Светлая"
+    "light": "Светлая",
+    "readonly": "Только чтение"
   },
   "ukr": {
     "replace": "Замінити диск",
@@ -367,7 +377,7 @@
     "serial": "Серійний номер",
     "type": "Введіть точно",
     "erase": "Усі дані на цільовому диску буде втрачено.",
-    "ack": "Перевірено обидва номери й резервні копії. Дозволяю стерти невикористовуваний цільовий диск.",
+    "ack": "Перевірено обидва ідентифікатори й резервні копії. Дозволяю стерти невикористовуваний цільовий диск.",
     "preview": "Симуляція",
     "close": "Закрити",
     "execute": "Почати заміну",
@@ -393,7 +403,8 @@
     "esp": "Форматувати новий ESP",
     "refresh": "Оновити",
     "dark": "Темна",
-    "light": "Світла"
+    "light": "Світла",
+    "readonly": "Лише читання"
   },
   "zh_CN": {
     "replace": "更换磁盘",
@@ -403,7 +414,7 @@
     "serial": "序列号",
     "type": "请准确输入",
     "erase": "目标盘上的所有数据都将丢失。",
-    "ack": "我已核对两个序列号和备份，授权擦除未使用的目标盘。",
+    "ack": "我已核对两个标识符和备份，授权擦除未使用的目标盘。",
     "preview": "模拟",
     "close": "关闭",
     "execute": "开始更换",
@@ -429,7 +440,8 @@
     "esp": "格式化新 ESP",
     "refresh": "刷新",
     "dark": "深色",
-    "light": "浅色"
+    "light": "浅色",
+    "readonly": "只读"
   },
   "zh_TW": {
     "replace": "更換磁碟",
@@ -439,7 +451,7 @@
     "serial": "序號",
     "type": "請準確輸入",
     "erase": "目標磁碟的所有資料將遺失。",
-    "ack": "我已核對兩個序號和備份，授權清除未使用的目標磁碟。",
+    "ack": "我已核對兩個識別碼和備份，授權清除未使用的目標磁碟。",
     "preview": "模擬",
     "close": "關閉",
     "execute": "開始更換",
@@ -465,7 +477,8 @@
     "esp": "格式化新的 ESP",
     "refresh": "重新整理",
     "dark": "深色",
-    "light": "淺色"
+    "light": "淺色",
+    "readonly": "唯讀"
   },
   "ja": {
     "replace": "ディスクを交換",
@@ -475,7 +488,7 @@
     "serial": "シリアル番号",
     "type": "正確に入力",
     "erase": "交換先のすべてのデータが失われます。",
-    "ack": "両方の番号とバックアップを確認し、未使用の交換先の消去を許可します。",
+    "ack": "両方の識別子とバックアップを確認し、未使用の交換先の消去を許可します。",
     "preview": "シミュレーション",
     "close": "閉じる",
     "execute": "交換を開始",
@@ -501,7 +514,8 @@
     "esp": "新しい ESP をフォーマット",
     "refresh": "更新",
     "dark": "ダーク",
-    "light": "ライト"
+    "light": "ライト",
+    "readonly": "読み取り専用"
   },
   "ko": {
     "replace": "디스크 교체",
@@ -511,7 +525,7 @@
     "serial": "일련번호",
     "type": "정확히 입력",
     "erase": "대상의 모든 데이터가 사라집니다.",
-    "ack": "두 일련번호와 백업을 확인했으며 사용하지 않는 대상 디스크의 삭제를 승인합니다.",
+    "ack": "두 식별자와 백업을 확인했으며 사용하지 않는 대상 디스크의 삭제를 승인합니다.",
     "preview": "모의 실행",
     "close": "닫기",
     "execute": "교체 시작",
@@ -537,7 +551,8 @@
     "esp": "새 ESP 포맷",
     "refresh": "새로 고침",
     "dark": "어둡게",
-    "light": "밝게"
+    "light": "밝게",
+    "readonly": "읽기 전용"
   },
   "ar": {
     "replace": "استبدال القرص",
@@ -547,7 +562,7 @@
     "serial": "الرقم التسلسلي",
     "type": "اكتب بدقة",
     "erase": "ستُفقد كل بيانات قرص الوجهة.",
-    "ack": "تحققت من الرقمين والنسخ الاحتياطية وأسمح بمسح قرص الوجهة غير المستخدم.",
+    "ack": "تحققت من المعرّفين والنسخ الاحتياطية وأسمح بمسح قرص الوجهة غير المستخدم.",
     "preview": "محاكاة",
     "close": "إغلاق",
     "execute": "بدء الاستبدال",
@@ -573,7 +588,8 @@
     "esp": "تهيئة قسم ESP الجديد",
     "refresh": "تحديث",
     "dark": "داكن",
-    "light": "فاتح"
+    "light": "فاتح",
+    "readonly": "للقراءة فقط"
   },
   "he": {
     "replace": "החלפת דיסק",
@@ -583,7 +599,7 @@
     "serial": "מספר סידורי",
     "type": "יש להקליד במדויק",
     "erase": "כל הנתונים בדיסק היעד יאבדו.",
-    "ack": "בדקתי את שני המספרים ואת הגיבויים ואני מאשר מחיקה של דיסק היעד שאינו בשימוש.",
+    "ack": "בדקתי את שני המזהים ואת הגיבויים ואני מאשר מחיקה של דיסק היעד שאינו בשימוש.",
     "preview": "הדמיה",
     "close": "סגירה",
     "execute": "התחלת החלפה",
@@ -609,7 +625,8 @@
     "esp": "פרמוט מחיצת ESP החדשה",
     "refresh": "רענון",
     "dark": "כהה",
-    "light": "בהיר"
+    "light": "בהיר",
+    "readonly": "לקריאה בלבד"
   },
   "fa": {
     "replace": "تعویض دیسک",
@@ -619,7 +636,7 @@
     "serial": "شماره سریال",
     "type": "دقیق وارد کنید",
     "erase": "تمام داده‌های مقصد از بین می‌رود.",
-    "ack": "هر دو شماره و نسخه‌های پشتیبان را بررسی کردم و اجازه پاک‌سازی مقصد بلااستفاده را می‌دهم.",
+    "ack": "هر دو شناسه و نسخه‌های پشتیبان را بررسی کردم و اجازه پاک‌سازی مقصد بلااستفاده را می‌دهم.",
     "preview": "شبیه‌سازی",
     "close": "بستن",
     "execute": "شروع تعویض",
@@ -645,7 +662,8 @@
     "esp": "قالب‌بندی ESP جدید",
     "refresh": "تازه‌سازی",
     "dark": "تیره",
-    "light": "روشن"
+    "light": "روشن",
+    "readonly": "فقط خواندنی"
   },
   "tr": {
     "replace": "Diski değiştir",
@@ -655,7 +673,7 @@
     "serial": "Seri numarası",
     "type": "Aynen yazın",
     "erase": "Hedefteki tüm veriler kaybolacak.",
-    "ack": "İki seri numarasını ve yedekleri kontrol ettim. Kullanılmayan hedefin silinmesini onaylıyorum.",
+    "ack": "İki tanımlayıcıyı ve yedekleri kontrol ettim. Kullanılmayan hedefin silinmesini onaylıyorum.",
     "preview": "Benzetim",
     "close": "Kapat",
     "execute": "Değişimi başlat",
@@ -681,7 +699,8 @@
     "esp": "Yeni ESP’yi biçimlendir",
     "refresh": "Yenile",
     "dark": "Koyu",
-    "light": "Açık"
+    "light": "Açık",
+    "readonly": "Salt okunur"
   },
   "sv": {
     "replace": "Byt disk",
@@ -691,7 +710,7 @@
     "serial": "Serienummer",
     "type": "Skriv exakt",
     "erase": "Alla data på målet går förlorade.",
-    "ack": "Jag har verifierat båda serienumren och säkerhetskopiorna och godkänner radering av den oanvända måldisken.",
+    "ack": "Jag har verifierat båda identifierarna och säkerhetskopiorna och godkänner radering av den oanvända måldisken.",
     "preview": "Simulera",
     "close": "Stäng",
     "execute": "Starta diskbyte",
@@ -717,7 +736,8 @@
     "esp": "Formatera ny ESP",
     "refresh": "Uppdatera",
     "dark": "Mörk",
-    "light": "Ljus"
+    "light": "Ljus",
+    "readonly": "Skrivskyddad"
   },
   "da": {
     "replace": "Udskift disk",
@@ -727,7 +747,7 @@
     "serial": "Serienummer",
     "type": "Skriv præcist",
     "erase": "Alle data på målet går tabt.",
-    "ack": "Jeg har kontrolleret begge serienumre og sikkerhedskopierne og godkender sletning af den ubrugte måldisk.",
+    "ack": "Jeg har kontrolleret begge id’er og sikkerhedskopierne og godkender sletning af den ubrugte måldisk.",
     "preview": "Simuler",
     "close": "Luk",
     "execute": "Start udskiftning",
@@ -753,7 +773,8 @@
     "esp": "Formatér ny ESP",
     "refresh": "Opdater",
     "dark": "Mørk",
-    "light": "Lys"
+    "light": "Lys",
+    "readonly": "Skrivebeskyttet"
   },
   "nb": {
     "replace": "Bytt disk",
@@ -763,7 +784,7 @@
     "serial": "Serienummer",
     "type": "Skriv nøyaktig",
     "erase": "Alle data på målet går tapt.",
-    "ack": "Jeg har kontrollert begge serienumrene og sikkerhetskopiene og godkjenner sletting av den ubrukte måldisken.",
+    "ack": "Jeg har kontrollert begge identifikatorene og sikkerhetskopiene og godkjenner sletting av den ubrukte måldisken.",
     "preview": "Simuler",
     "close": "Lukk",
     "execute": "Start diskbytte",
@@ -789,7 +810,8 @@
     "esp": "Formater ny ESP",
     "refresh": "Oppdater",
     "dark": "Mørk",
-    "light": "Lys"
+    "light": "Lys",
+    "readonly": "Skrivebeskyttet"
   },
   "nn": {
     "replace": "Byt disk",
@@ -799,7 +821,7 @@
     "serial": "Serienummer",
     "type": "Skriv nøyaktig",
     "erase": "Alle data på målet går tapt.",
-    "ack": "Eg har kontrollert begge serienummera og tryggingskopiane og godkjenner sletting av den ubrukte måldisken.",
+    "ack": "Eg har kontrollert begge identifikatorane og tryggingskopiane og godkjenner sletting av den ubrukte måldisken.",
     "preview": "Simuler",
     "close": "Lukk",
     "execute": "Start diskbyte",
@@ -825,7 +847,8 @@
     "esp": "Formater ny ESP",
     "refresh": "Oppdater",
     "dark": "Mørk",
-    "light": "Lys"
+    "light": "Lys",
+    "readonly": "Skriveverna"
   },
   "ca": {
     "replace": "Substitueix el disc",
@@ -835,7 +858,7 @@
     "serial": "Número de sèrie",
     "type": "Escriu exactament",
     "erase": "Es perdran totes les dades de la destinació.",
-    "ack": "He verificat els dos números i les còpies de seguretat. Autoritzo esborrar la destinació sense ús.",
+    "ack": "He verificat els dos identificadors i les còpies de seguretat. Autoritzo esborrar la destinació sense ús.",
     "preview": "Simula",
     "close": "Tanca",
     "execute": "Inicia la substitució",
@@ -861,7 +884,8 @@
     "esp": "Formata la nova ESP",
     "refresh": "Actualitza",
     "dark": "Fosc",
-    "light": "Clar"
+    "light": "Clar",
+    "readonly": "Només lectura"
   },
   "gl": {
     "replace": "Substituír disco",
@@ -871,7 +895,7 @@
     "serial": "Número de serie",
     "type": "Escribe exactamente",
     "erase": "Perderanse todos os datos do destino.",
-    "ack": "Comprobei os dous números e as copias de seguridade. Autorizo borrar o destino sen uso.",
+    "ack": "Comprobei os dous identificadores e as copias de seguridade. Autorizo borrar o destino sen uso.",
     "preview": "Simular",
     "close": "Pechar",
     "execute": "Iniciar substitución",
@@ -897,7 +921,8 @@
     "esp": "Formatar a nova ESP",
     "refresh": "Actualizar",
     "dark": "Escuro",
-    "light": "Claro"
+    "light": "Claro",
+    "readonly": "Só lectura"
   },
   "eu": {
     "replace": "Ordeztu diskoa",
@@ -907,7 +932,7 @@
     "serial": "Serie-zenbakia",
     "type": "Idatzi zehazki",
     "erase": "Helburuko datu guztiak galduko dira.",
-    "ack": "Bi zenbakiak eta babeskopiak egiaztatu ditut. Erabiltzen ez den helburua ezabatzea baimentzen dut.",
+    "ack": "Bi identifikatzaileak eta babeskopiak egiaztatu ditut. Erabiltzen ez den helburua ezabatzea baimentzen dut.",
     "preview": "Simulatu",
     "close": "Itxi",
     "execute": "Hasi ordezpena",
@@ -933,7 +958,8 @@
     "esp": "Formateatu ESP berria",
     "refresh": "Freskatu",
     "dark": "Iluna",
-    "light": "Argia"
+    "light": "Argia",
+    "readonly": "Irakurtzeko soilik"
   },
   "ga": {
     "replace": "Ionadaigh diosca",
@@ -943,7 +969,7 @@
     "serial": "Sraithuimhir",
     "type": "Clóscríobh go beacht",
     "erase": "Caillfear na sonraí uile ar an spriocdhiosca.",
-    "ack": "Sheiceáil mé an dá uimhir agus na cúltacaí. Ceadaím scriosadh an spriocdhiosca nach bhfuil in úsáid.",
+    "ack": "Sheiceáil mé an dá aitheantóir agus na cúltacaí. Ceadaím scriosadh an spriocdhiosca nach bhfuil in úsáid.",
     "preview": "Insamhail",
     "close": "Dún",
     "execute": "Tosaigh an t-athrú",
@@ -969,7 +995,8 @@
     "esp": "Formáidigh an ESP nua",
     "refresh": "Athnuaigh",
     "dark": "Dorcha",
-    "light": "Geal"
+    "light": "Geal",
+    "readonly": "Léamh amháin"
   },
   "cs": {
     "replace": "Vyměnit disk",
@@ -979,7 +1006,7 @@
     "serial": "Sériové číslo",
     "type": "Zadejte přesně",
     "erase": "Všechna data na cíli budou ztracena.",
-    "ack": "Ověřil jsem obě čísla a zálohy. Povoluji smazání nepoužívaného cíle.",
+    "ack": "Ověřil jsem obě identifikátory a zálohy. Povoluji smazání nepoužívaného cíle.",
     "preview": "Simulovat",
     "close": "Zavřít",
     "execute": "Spustit výměnu",
@@ -1005,7 +1032,8 @@
     "esp": "Formátovat novou ESP",
     "refresh": "Obnovit",
     "dark": "Tmavý",
-    "light": "Světlý"
+    "light": "Světlý",
+    "readonly": "Pouze pro čtení"
   },
   "hu": {
     "replace": "Lemez cseréje",
@@ -1015,7 +1043,7 @@
     "serial": "Sorozatszám",
     "type": "Írja be pontosan",
     "erase": "A céllemezen minden adat elvész.",
-    "ack": "Ellenőriztem mindkét számot és a mentéseket. Engedélyezem a használaton kívüli cél törlését.",
+    "ack": "Ellenőriztem mindkét azonosítót és a mentéseket. Engedélyezem a használaton kívüli cél törlését.",
     "preview": "Szimuláció",
     "close": "Bezárás",
     "execute": "Csere indítása",
@@ -1041,7 +1069,8 @@
     "esp": "Új ESP formázása",
     "refresh": "Frissítés",
     "dark": "Sötét",
-    "light": "Világos"
+    "light": "Világos",
+    "readonly": "Csak olvasható"
   },
   "hr": {
     "replace": "Zamijeni disk",
@@ -1051,7 +1080,7 @@
     "serial": "Serijski broj",
     "type": "Upiši točno",
     "erase": "Svi podaci na odredištu bit će izgubljeni.",
-    "ack": "Provjereni su oba broja i sigurnosne kopije. Dopuštam brisanje nekorištenog odredišta.",
+    "ack": "Provjereni su oba identifikatora i sigurnosne kopije. Dopuštam brisanje nekorištenog odredišta.",
     "preview": "Simuliraj",
     "close": "Zatvori",
     "execute": "Pokreni zamjenu",
@@ -1077,7 +1106,8 @@
     "esp": "Formatiraj novu ESP",
     "refresh": "Osvježi",
     "dark": "Tamno",
-    "light": "Svijetlo"
+    "light": "Svijetlo",
+    "readonly": "Samo za čitanje"
   },
   "sl": {
     "replace": "Zamenjaj disk",
@@ -1087,7 +1117,7 @@
     "serial": "Serijska številka",
     "type": "Vnesite natančno",
     "erase": "Vsi podatki na cilju bodo izgubljeni.",
-    "ack": "Obe številki in varnostne kopije so preverjene. Dovoljujem izbris neuporabljenega cilja.",
+    "ack": "Oba identifikatorja in varnostne kopije so preverjene. Dovoljujem izbris neuporabljenega cilja.",
     "preview": "Simuliraj",
     "close": "Zapri",
     "execute": "Začni zamenjavo",
@@ -1113,7 +1143,8 @@
     "esp": "Formatiraj novo ESP",
     "refresh": "Osveži",
     "dark": "Temno",
-    "light": "Svetlo"
+    "light": "Svetlo",
+    "readonly": "Samo za branje"
   },
   "bg": {
     "replace": "Смяна на диск",
@@ -1123,7 +1154,7 @@
     "serial": "Сериен номер",
     "type": "Въведете точно",
     "erase": "Всички данни на целевия диск ще бъдат изгубени.",
-    "ack": "Проверих двата номера и архивите. Разрешавам изтриването на неизползвания целеви диск.",
+    "ack": "Проверих двата идентификатора и архивите. Разрешавам изтриването на неизползвания целеви диск.",
     "preview": "Симулация",
     "close": "Затваряне",
     "execute": "Започване на смяната",
@@ -1149,7 +1180,8 @@
     "esp": "Форматиране на новия ESP",
     "refresh": "Обновяване",
     "dark": "Тъмна",
-    "light": "Светла"
+    "light": "Светла",
+    "readonly": "Само за четене"
   },
   "el_GR": {
     "replace": "Αντικατάσταση δίσκου",
@@ -1159,7 +1191,7 @@
     "serial": "Σειριακός αριθμός",
     "type": "Πληκτρολογήστε ακριβώς",
     "erase": "Όλα τα δεδομένα του προορισμού θα χαθούν.",
-    "ack": "Έλεγξα και τους δύο αριθμούς και τα αντίγραφα ασφαλείας. Επιτρέπω τη διαγραφή του αχρησιμοποίητου προορισμού.",
+    "ack": "Έλεγξα και τα δύο αναγνωριστικά και τα αντίγραφα ασφαλείας. Επιτρέπω τη διαγραφή του αχρησιμοποίητου προορισμού.",
     "preview": "Προσομοίωση",
     "close": "Κλείσιμο",
     "execute": "Έναρξη αντικατάστασης",
@@ -1185,7 +1217,8 @@
     "esp": "Διαμόρφωση νέου ESP",
     "refresh": "Ανανέωση",
     "dark": "Σκούρο",
-    "light": "Φωτεινό"
+    "light": "Φωτεινό",
+    "readonly": "Μόνο για ανάγνωση"
   },
   "ka": {
     "replace": "დისკის შეცვლა",
@@ -1195,7 +1228,7 @@
     "serial": "სერიული ნომერი",
     "type": "ზუსტად შეიყვანეთ",
     "erase": "სამიზნეზე ყველა მონაცემი დაიკარგება.",
-    "ack": "შევამოწმე ორივე ნომერი და სარეზერვო ასლები. ვადასტურებ გამოუყენებელი სამიზნის წაშლას.",
+    "ack": "შევამოწმე ორივე იდენტიფიკატორი და სარეზერვო ასლები. ვადასტურებ გამოუყენებელი სამიზნის წაშლას.",
     "preview": "სიმულაცია",
     "close": "დახურვა",
     "execute": "შეცვლის დაწყება",
@@ -1221,7 +1254,8 @@
     "esp": "ახალი ESP-ის დაფორმატება",
     "refresh": "განახლება",
     "dark": "მუქი",
-    "light": "ღია"
+    "light": "ღია",
+    "readonly": "მხოლოდ წაკითხვა"
   },
   "mn": {
     "replace": "Диск солих",
@@ -1231,7 +1265,7 @@
     "serial": "Серийн дугаар",
     "type": "Яг адил оруулна уу",
     "erase": "Зорилтот дискний бүх өгөгдөл устна.",
-    "ack": "Хоёр дугаар болон нөөц хуулбарыг шалгасан. Ашиглаагүй зорилтот дискийг арилгахыг зөвшөөрөв.",
+    "ack": "Хоёр танигч болон нөөц хуулбарыг шалгасан. Ашиглаагүй зорилтот дискийг арилгахыг зөвшөөрөв.",
     "preview": "Загварчлах",
     "close": "Хаах",
     "execute": "Солихыг эхлүүлэх",
@@ -1257,7 +1291,8 @@
     "esp": "Шинэ ESP форматлах",
     "refresh": "Шинэчлэх",
     "dark": "Бараан",
-    "light": "Цайвар"
+    "light": "Цайвар",
+    "readonly": "Зөвхөн унших"
   },
   "bn": {
     "replace": "ডিস্ক বদলান",
@@ -1267,7 +1302,7 @@
     "serial": "সিরিয়াল নম্বর",
     "type": "হুবহু লিখুন",
     "erase": "গন্তব্যের সব তথ্য মুছে যাবে।",
-    "ack": "দুটি নম্বর ও ব্যাকআপ যাচাই করেছি। অব্যবহৃত গন্তব্য মুছতে অনুমতি দিচ্ছি।",
+    "ack": "দুটি শনাক্তকারী ও ব্যাকআপ যাচাই করেছি। অব্যবহৃত গন্তব্য মুছতে অনুমতি দিচ্ছি।",
     "preview": "অনুকরণ",
     "close": "বন্ধ করুন",
     "execute": "বদল শুরু করুন",
@@ -1293,7 +1328,8 @@
     "esp": "নতুন ESP ফরম্যাট করুন",
     "refresh": "রিফ্রেশ",
     "dark": "গাঢ়",
-    "light": "হালকা"
+    "light": "হালকা",
+    "readonly": "শুধু পড়া যাবে"
   },
   "lo": {
     "replace": "ປ່ຽນດິສກ໌",
@@ -1303,7 +1339,7 @@
     "serial": "ເລກປະຈຳເຄື່ອງ",
     "type": "ພິມໃຫ້ກົງ",
     "erase": "ຂໍ້ມູນປາຍທາງທັງໝົດຈະສູນເສຍ.",
-    "ack": "ຂ້ອຍກວດສອງເລກ ແລະ ຂໍ້ມູນສຳຮອງແລ້ວ. ອະນຸຍາດໃຫ້ລຶບປາຍທາງທີ່ບໍ່ໄດ້ໃຊ້.",
+    "ack": "ຂ້ອຍກວດສອງລະຫັດ ແລະ ຂໍ້ມູນສຳຮອງແລ້ວ. ອະນຸຍາດໃຫ້ລຶບປາຍທາງທີ່ບໍ່ໄດ້ໃຊ້.",
     "preview": "ຈຳລອງ",
     "close": "ປິດ",
     "execute": "ເລີ່ມປ່ຽນ",
@@ -1329,6 +1365,7 @@
     "esp": "ຟໍແມັດ ESP ໃໝ່",
     "refresh": "ໂຫຼດຄືນ",
     "dark": "ມືດ",
-    "light": "ແຈ້ງ"
+    "light": "ແຈ້ງ",
+    "readonly": "ອ່ານຢ່າງດຽວ"
   }
 }

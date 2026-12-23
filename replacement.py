@@ -16,6 +16,10 @@ import sys
 import syslog
 import tempfile
 import time
+sys.dont_write_bytecode=True
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+import drw_ledger as ledger
+
 
 BASE = Path('/run/disk-replace-wizard')
 PREFIX = '/dev/disk/by-id/'
@@ -27,6 +31,8 @@ FAILED = {'REMOVED', 'UNAVAIL', 'FAULTED', 'OFFLINE'}
 ENV = {'LC_ALL': 'C', 'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'HOME': '/root'}
 NODE = socket.gethostname().split('.')[0]
 TTL = 600
+HELD=set()
+WORKER=''
 TEXT=json.loads(Path(__file__).resolve().with_name('locales.json').read_text(encoding='utf8'))
 LANG='en'
 
@@ -62,8 +68,9 @@ def tr(k):
 
 
 def diagnostic(message):
-    # The unabridged low-level diagnostic stays in the local journal.
+    # Give operators a correlation code without logging raw command output.
     categories=[
+        ('só de leitura','readonly'),
         ('expirado|já utilizado|inexistente','expired'),
         ('pequeno|setores|tamanho','size'),
         ('em curso|suspensa|outra operação','busy'),
@@ -99,7 +106,7 @@ def run(*args, write=False):
     # No shell expansion, prompts, arbitrary environment or automatic retries.
     p = subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True,
                        encoding='utf8', errors='replace', env=ENV,
-                       timeout=None if write else 25)
+                       timeout=None if write else 25,pass_fds=tuple(HELD) if write else ())
     check(p.returncode == 0, f'{args[0]} ({p.returncode}) ' + (p.stderr or p.stdout)[-800:])
     if args==('proxmox-boot-tool','status'):
         return (p.stdout+'\n'+p.stderr).strip()
@@ -110,10 +117,13 @@ def audit(msg):
     syslog.syslog(syslog.LOG_NOTICE, 'disk-replace-wizard ' + json.dumps(msg, ensure_ascii=True))
 
 
-def rows(status):
+def rows(status,transient=False):
     check('config:' in status and 'errors:' in status, 'Formato de zpool status desconhecido.')
     check('errors: No known data errors' in status, 'Pool com erros de dados.')
-    check(not re.search(r'in progress|resilvering|repairing|paused|rebuilding|expanding', status, re.I),
+    if transient:
+        check(re.search(r'resilver in progress|resilvering',status,re.I) and not re.search(
+            r'scrub in progress|repairing|paused|rebuilding|expanding',status,re.I),'Reconstrução divergente.')
+    check(transient or not re.search(r'in progress|resilvering|repairing|paused|rebuilding|expanding', status, re.I),
           'Operação ZFS em curso ou suspensa.')
     out = []
     for line in status.split('config:', 1)[1].split('errors:', 1)[0].expandtabs().splitlines():
@@ -130,7 +140,7 @@ def topology(pool):
     valid(POOL, pool)
     a = rows(run('zpool', 'status', '-P', pool))
     b = rows(run('zpool', 'status', '-g', pool))
-    check(a == rows(run('zpool', 'status', '-P', pool)) and len(a) == len(b),
+    check(a == rows(run('zpool', 'status', '-P', pool)) and b == rows(run('zpool','status','-g',pool)) and len(a) == len(b),
           'A topologia mudou.')
     check(a[0][1:] == (pool, 'DEGRADED'), 'Só pools DEGRADED.')
     check(len({x[1] for x in b[1:]}) == len(b)-1, 'GUIDs repetidos.')
@@ -161,7 +171,7 @@ def topology(pool):
 
 
 def ls():
-    cols = 'KNAME,TYPE,MAJ:MIN,SIZE,MODEL,SERIAL,WWN,VENDOR,REV,TRAN,HCTL,ROTA,LOG-SEC,PHY-SEC,RO,RM,MOUNTPOINTS,FSTYPE,LABEL,UUID,PARTUUID,PARTTYPE,PTTYPE,START'
+    cols = 'KNAME,TYPE,MAJ:MIN,SIZE,MODEL,SERIAL,WWN,VENDOR,REV,TRAN,HCTL,ROTA,LOG-SEC,PHY-SEC,RO,RM,MOUNTPOINTS,FSTYPE,LABEL,UUID,PARTUUID,PARTTYPE,PTTYPE,PTUUID,START'
     return json.loads(run('lsblk','--tree=KNAME','-J','-b','-o',cols))['blockdevices']
 
 
@@ -323,7 +333,7 @@ def inventory(pool, leaf):
                 tag=key([t,origin]),choices=choices,lang=LANG)
 
 
-def usage(d, links):
+def usage(d, links, esp=False):
     names = paths(d)
     ids = {n for n,real in links.items() if real in names}
     ids.update(names)
@@ -331,18 +341,25 @@ def usage(d, links):
         check(x['type'] in ('disk','part') and not x['ro'] and not x['rm'] and
               not any(x.get('mountpoints') or []), 'Montado, removível, protegido ou com dependências.')
         check(not any(Path('/sys/class/block',x['kname'],'holders').iterdir()), 'Dispositivo com dependências.')
-        check(x.get('fstype') in (None,'','ufs'), 'Assinatura protegida ou desconhecida.')
+        check(x.get('fstype') in ((None,'','vfat') if esp else (None,'','ufs')), 'Assinatura protegida ou desconhecida.')
         ids.update(str(x[k]) for k in ('uuid','partuuid') if x.get(k))
     for folder in ('by-path','by-uuid','by-partuuid','by-label','by-partlabel'):
         for p in Path('/dev/disk',folder).glob('*'):
             if os.path.realpath(p) in names:
                 ids.add(str(p))
-    ids.update(x for x in (d['serial'],d['wwn']) if known(x))
+    ids.update(x for x in (d.get('serial'),d.get('wwn')) if known(x))
     for x in desc(d):
         if x.get('label'):
             ids.add('LABEL='+x['label'])
     configs = [Path('/etc/fstab'),Path('/proc/swaps'),Path('/etc/pve/storage.cfg')]
-    configs += [p for p in map(Path,('/etc/crypttab','/etc/kernel/proxmox-boot-uuids','/etc/pve/ceph.conf')) if p.exists()]
+    configs += [p for p in map(Path,('/etc/crypttab','/etc/pve/ceph.conf','/etc/mdadm/mdadm.conf','/etc/multipath.conf','/etc/lvm/devices/system.devices')) if p.exists()]
+    if not esp and Path('/etc/kernel/proxmox-boot-uuids').exists():
+        configs.append(Path('/etc/kernel/proxmox-boot-uuids'))
+    for folder in ('/etc/systemd/system','/run/systemd/system','/run/systemd/generator'):
+        base=Path(folder)
+        if base.exists():
+            configs.extend(u for u in base.rglob('*') if u.suffix in ('.mount','.swap','.automount','.service','.conf')
+                           and u.is_file() and not u.is_symlink())
     for folder in ('qemu-server','lxc'):
         directory=Path('/etc/pve/local',folder)
         check(directory.is_dir(), 'pmxcfs indisponível.')
@@ -359,13 +376,20 @@ def usage(d, links):
         if bits and bits[0].startswith('/dev/'):
             check(os.path.realpath(bits[0]) not in names, 'Membro de uma pool.')
     # Refuse raw handles (including QEMU) and check exclusive block access.
+    devnums={x.get('maj:min') for x in desc(d)}
     for proc in Path('/proc').iterdir():
         if not proc.name.isdigit():
             continue
         try:
             for fd in (proc/'fd').iterdir():
                 try:
-                    check(os.readlink(fd) not in names, 'Disco aberto por PID '+proc.name)
+                    target=os.readlink(fd)
+                    check(target not in names, 'Disco aberto por PID '+proc.name)
+                    if target.startswith('/dev/'):
+                        opened=fd.stat()
+                        if stat.S_ISBLK(opened.st_mode):
+                            check(f'{os.major(opened.st_rdev)}:{os.minor(opened.st_rdev)}' not in devnums,
+                                  'Disco aberto por PID '+proc.name)
                 except FileNotFoundError:
                     pass
         except (FileNotFoundError,ProcessLookupError):
@@ -495,15 +519,18 @@ def inspect(pool, leaf, dest, after=None):
     if profile=='data':
         check(not any(line for _,line in signatures),'Disco de dados com assinatura.')
     if after:
+        check(d.get('ptuuid') and all(x.get('ptuuid')!=d['ptuuid'] for x in disks if x is not d and x['type']=='disk'),
+              'GUID GPT duplicado ou ausente.')
         check(profile=='boot' and layout(d)==layout(peers[0]) and d['pttype']=='gpt',
               'GPT final divergente.')
         used={x['partuuid'] for x in peers[0]['children']}
         new={x['partuuid'] for x in d['children']}
-        check(len(new)==3 and None not in new and not used & new, 'GUIDs de partição inválidos.')
+        other={x.get('partuuid') for disk in disks if disk is not d for x in desc(disk)}
+        check(len(new)==3 and all(new) and not (used | other) & new, 'GUIDs de partição inválidos.')
         for i,part in enumerate(sorted(d['children'],key=lambda x:x['start']),1):
             check(links.get(dest+'-part'+str(i))=='/dev/'+part['kname'], 'Ligação de partição incorreta.')
     fixed=dict(origin=origin,target_kind=target_kind,target_ref=target_ref,node=NODE,boot_id=Path('/proc/sys/kernel/random/boot_id').read_text().strip(),
-               topology=t,source=[identity(x) for x in peers],source_gpt=layout(peers[0]),
+               topology=t,source=[identity(x) for x in peers],source_gpt=layout(peers[0]),source_ptuuid=peers[0].get('ptuuid'),
                source_parts=[x.get('partuuid') for x in peers[0].get('children',[])],
                destination=dest,device=identity(d),profile=profile,boot=report)
     if after:
@@ -558,7 +585,7 @@ def plan(pool,leaf,dest,tag,choice,web=False):
     p['channel']='web' if web else 'cli'
     token=secrets.token_hex(16)
     save(BASE/token,dict(created=time.monotonic(),snapshot=p))
-    return dict(token=token,summary=summary(p),phrase=phrase(p),lang=LANG,node=NODE,pool=pool,boot=boot_label(p['fixed']['boot']),
+    return dict(token=token,summary=summary(p),blocked=write_policy(p),phrase=phrase(p),lang=LANG,node=NODE,pool=pool,boot=boot_label(p['fixed']['boot']),
                 old=leaf,dest=dest,source=p['fixed']['origin']['serial'],target=p['fixed']['target_ref'],
                 wwn=p['fixed']['device']['wwn'],keep=protected_ids(p['fixed']),sourceKind=p['fixed']['origin']['kind'],targetKind=p['fixed']['target_kind'])
 
@@ -579,6 +606,7 @@ def load(token,armed=False):
 def arm(token):
     check(sys.stdin.isatty(),'É necessário terminal local interativo.')
     p=load(token)
+    require_fresh(p)
     check(p['channel']=='cli','Canal de autorização inválido.')
     check(not (BASE/(token+'.ok')).exists(),'Plano já utilizado.')
     print(summary(p))
@@ -593,7 +621,7 @@ def arm(token):
         check(data['snapshot']==p,'Plano alterado.')
         with (BASE/(token+'.ok')).open('x') as f:
             f.write(key(data))
-    audit(['arm',token,source,target,p['fixed']['destination']])
+    audit(['arm',source,target,p['fixed']['destination']])
     print('OK · 1× · TTL 10 min')
 
 
@@ -619,43 +647,159 @@ def audit_step(token,step):
     audit([token,step])
 
 
+def lab_required():
+    check(ledger.lab_enabled(BASE),'Modo só de leitura. Escrita de laboratório desativada.')
+
+
+def write_policy(p):
+    d=p['before']
+    if not ledger.lab_enabled(BASE):
+        return tr('readonly')
+    if d.get('children') or d.get('pttype') or d.get('ptuuid') or d.get('fstype') or any(x[1] for x in p['signatures']):
+        return tr('protected')
+    if list(BASE.glob('*.boot')) or ledger.active():
+        return tr('busy')
+    return ''
+
+
+def require_fresh(p):
+    lab_required()
+    reason=write_policy(p)
+    check(not reason,'Disco protegido ou outra operação em curso. '+reason)
+
+
+@contextlib.contextmanager
+def reservation(f, path, part=None):
+    """Cooperative lock plus kernel availability probe, never a universal exclusion.
+    Pin the whole disk and the specific partition while the utility owns the write.
+    Release before waiting for udev. Hardware handoff is lab-only.
+    """
+    guard(f)
+    targets=[(f['destination'],f['device'])]
+    if part is not None:
+        targets.append((path,part))
+    with contextlib.ExitStack() as stack:
+        for location,dev in targets:
+            fd=os.open(location,os.O_RDONLY | os.O_CLOEXEC | os.O_NONBLOCK)
+            stack.callback(os.close,fd)
+            fcntl.flock(fd,fcntl.LOCK_EX | fcntl.LOCK_NB)
+            st=os.fstat(fd)
+            check(stat.S_ISBLK(st.st_mode) and
+                  f'{os.major(st.st_rdev)}:{os.minor(st.st_rdev)}'==dev['maj:min'] and
+                  os.stat(location).st_rdev==st.st_rdev and
+                  os.path.realpath(location)=='/dev/'+dev['kname'],'Destino divergente.')
+            HELD.add(fd)
+            stack.callback(HELD.discard,fd)
+        with exclusive(path):
+            guard(f)
+        yield
+
+
+def check_tasks():
+    tasks=json.loads(run('pvesh','get','/nodes/'+NODE+'/tasks','--source','active','--limit','500','--output-format','json'))
+    check(isinstance(tasks,list) and len(tasks)<500 and all(
+        isinstance(task,dict) and task.get('upid') and task.get('type') and
+        (task['upid']==WORKER or task['type'] in ('vncshell','vncproxy','termproxy','spiceproxy'))
+        for task in tasks),'Tarefas concorrentes ou inventário indisponível.')
+
+
+def write_step(r,phase,path,args,validate,part=None,**facts):
+    lab_required()
+    f=current_fixed(r)
+    check_tasks()
+    # Logging an intent may involve disk I/O. Repeat the checks AFTER fsync.
+    ledger.advance(r,phase,worker=WORKER,**facts)
+    audit_step(r['id'],phase+' · '+path)
+    check_tasks()
+    validate()
+    with reservation(f,path,part):
+        lab_required()
+        guard(f)
+        if part is not None:
+            current=next((x for x in ls() if x['kname']==f['device']['kname']),None)
+            check(current and identity(current)==f['device'] and part in current.get('children',[])
+                  and os.path.realpath(path)=='/dev/'+part['kname'],'Partição trocada antes da escrita.')
+        return run(*args,write=True)
+
+
+def check_gpt(p):
+    f=p['fixed']
+    t=f['topology']
+    dest=f['destination']
+    check(run('sgdisk','--verify',dest).startswith('No problems found.'),'GPT inválida.')
+    actual=inspect(t['pool'],t['old']['path'],dest,after=p)
+    parts=sorted(actual['before']['children'],key=lambda x:x['start'])
+    check(not actual['before'].get('fstype') and not any('ufs' in sig.lower() for _,sig in actual['signatures']),
+          'Assinatura no disco.')
+    check(all(not x.get('fstype') for x in parts),'Assinatura nas novas partições.')
+    check(all(not sig for name,sig in actual['signatures'] if name!='/dev/'+f['device']['kname']),
+          'Assinatura na nova partição.')
+    return parts,actual['before']['ptuuid']
+
+
+def submit_replace(r):
+    p=r['snapshot']
+    f=p['fixed']
+    t=f['topology']
+    dest=f['destination']
+    part=None
+    if f['profile']=='boot':
+        dest+='-part3'
+        part=check_gpt(p)[0][2]
+    def validate():
+        if part:
+            parts,gpt=check_gpt(p)
+            check(gpt==r['facts']['gpt'] and [x['partuuid'] for x in parts]==r['facts']['newparts'] and parts[2]==part,
+                  'Partição trocada antes do replace.')
+        else:
+            current=inspect(t['pool'],t['old']['path'],dest)
+            check(current['fixed']==f and not any(s for _,s in current['signatures']),
+                  'Disco de dados alterado.')
+        check(topology(t['pool'])==t,'Última verificação da pool falhou.')
+    write_step(r,'REPLACE_SUBMITTING',dest,('zpool','replace',t['pool'],t['old']['guid'],dest),validate,part)
+    final=run('zpool','status','-P',t['pool'])
+    check(any(line.split() and line.split()[0] in {dest,dest+'-part1'} for line in final.splitlines()),
+          'Replace aceite, mas o novo caminho não aparece no estado. Inspecionar manualmente e não repetir.')
+    # This is submission, not proof of completion. Review verifies the final tree.
+    if re.search(r'resilver in progress|resilvering|replacing-',final,re.I):
+        reconcile(r)
+    audit_step(r['id'],'ZFS · '+tr('status')+' '+t['pool'])
+    if f['profile']=='data' and r['phase']!='RESILVERING' and re.search(r'state:\s+ONLINE',final):
+        reconcile(r)
+
+
 def execute(p,token):
+    require_fresh(p)
     f=p['fixed']
     t=f['topology']
     dest=f['destination']
     args=(t['pool'],t['old']['path'],dest)
-    check(inspect(*args)=={k:p[k] for k in ('fixed','before','signatures')},'Alteração após simulação. Não foi iniciada a escrita.')
+    def validate():
+        check(inspect(*args)=={k:p[k] for k in ('fixed','before','signatures')},
+              'Alteração após simulação. Não foi iniciada a escrita.')
+        check(topology(t['pool'])==t,'Topologia alterada.')
+    check_tasks()
+    validate()
     if f['profile']=='boot':
         with tempfile.TemporaryDirectory(dir=BASE) as folder:
             backup=folder+'/origem.gpt'
             src=t['peers'][0]['path'].removesuffix('-part3')
             check(os.path.realpath(src)=='/dev/'+f['source'][0]['kname'],'Origem divergente.')
             run('sgdisk','--backup='+backup,src)
-            check(inspect(*args)=={k:p[k] for k in ('fixed','before','signatures')},'O inventário mudou antes da cópia.')
-            audit_step(token,'GPT · '+tr('target')+' '+dest)
-            guard(f)
-            run('sgdisk','--load-backup='+backup,'--randomize-guids',dest,write=True)
+            validate()
+            r=ledger.start(p,WORKER)
+            write_step(r,'GPT_WRITING',dest,('sgdisk','--load-backup='+backup,'--randomize-guids',dest),validate)
         guard(f)
         run('blockdev','--rereadpt',dest)
         run('udevadm','settle','--timeout=15')
-        actual=inspect(*args,after=p)
-        dest+='-part3'
-        partition=sorted(actual['before']['children'],key=lambda x:x['start'])[2]
-        check(not partition.get('fstype'),'Assinatura na nova partição ZFS.')
-    check(topology(t['pool'])==t,'Última verificação da pool falhou.')
+        parts,gpt=check_gpt(p)
+        ledger.advance(r,'GPT_VERIFIED',gpt=gpt,newparts=[x['partuuid'] for x in parts])
+    else:
+        r=ledger.start(p,WORKER)
+    submit_replace(r)
     if f['profile']=='boot':
-        check(os.path.realpath(dest)=='/dev/'+partition['kname'],'Partição trocada antes do replace.')
-    audit_step(token,tr('replace')+' · GUID '+t['old']['guid']+' → '+dest)
-    guard(f)
-    run('zpool','replace',t['pool'],t['old']['guid'],dest,write=True)
-    final=run('zpool','status','-P',t['pool'])
-    check(any(line.split() and line.split()[0] in {dest,dest+'-part1'} for line in final.splitlines()),
-          'Replace aceite, mas o novo caminho não aparece no estado. Inspecionar manualmente e não repetir.')
-    audit_step(token,'ZFS OK · zpool status -P '+t['pool'])
-    if f['profile']=='boot':
-        p['fixed']['newparts']=[x['partuuid'] for x in sorted(actual['before']['children'],key=lambda x:x['start'])]
-        save(BASE/(token+'.boot'),p)
-        print('ONLINE → '+boot_label(f['boot'])+' → '+(tr('status')+' / ESP' if p.get('channel')=='web' else 'disk-replace-wizard boot '+token))
+        print('ZFS → '+boot_label(f['boot'])+' → '+(tr('status') if p.get('channel')=='web'
+              else 'disk-replace-wizard boot '+r['id']))
 
 
 @contextlib.contextmanager
@@ -665,7 +809,11 @@ def lock():
             fcntl.flock(f,fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise Stop('Outra operação está em curso.')
-        yield
+        HELD.add(f.fileno())
+        try:
+            yield
+        finally:
+            HELD.discard(f.fileno())
 
 
 WEB_TTL=120
@@ -699,6 +847,7 @@ def authorize(token,source,target,confirm,ack,pool,lang):
         f=p['fixed']
         t=f['topology']
         check(p['channel']=='web' and p['lang']==lang and t['pool']==pool and f['node']==NODE,'Plano divergente.')
+        require_fresh(p)
         verify(p,source,target,confirm,ack)
         check(inspect(pool,t['old']['path'],f['destination'])=={k:p[k] for k in ('fixed','before','signatures')},
               'Inventário alterado.')
@@ -718,15 +867,16 @@ def apply(token,confirm,source,target,ack,web_lang=None,proof=None,pool=None):
         if web:
             check(web_lang==p['lang'] and f['node']==NODE and f['topology']['pool']==pool,'Idioma ou nó alterado.')
             consume(proof,'apply',token,p,web_lang)
+        require_fresh(p)
         verify(p,source,target,confirm,ack)
         if not web:
             (BASE/(token+'.ok')).unlink()
         (BASE/token).unlink()
-        audit(['inicio',token,f['node'],f['topology']['guid'],f['topology']['old'],f['destination'],f['device']])
+        audit(['inicio',f['node'],f['topology']['pool']])
         execute(p,token)
 
 
-def boot_check(f):
+def boot_check(f,accepted=None):
     t=f['topology']
     dest=f['destination']
     guard(f)
@@ -739,36 +889,184 @@ def boot_check(f):
     disks=ls()
     peer=f['source'][0]
     src=next((x for x in disks if x['kname']==peer['kname']),None)
-    check(src is not None and identity(src)==peer and layout(src)==f['source_gpt'],'Origem saudável alterada.')
+    check(src is not None and identity(src)==peer and layout(src)==f['source_gpt'] and src.get('ptuuid')==f['source_ptuuid'],'Origem saudável alterada.')
     checkid(src,disks)
     original=sorted(src['children'],key=lambda x:x['start'])
     check(original[1]['uuid']==f['boot']['uuid'] and original[1]['fstype']=='vfat' and
           os.path.realpath(t['peers'][0]['path'])=='/dev/'+original[2]['kname'] and
           [x.get('partuuid') for x in src['children']]==f['source_parts'],'ESP de origem divergente.')
-    check(detect_boot(f['boot']['uuid'])==f['boot'],'Modo de arranque alterado.')
-    d=next(x for x in disks if x['kname']==f['device']['kname'])
+    check(detect_boot(f['boot']['uuid'])==(accepted or f['boot']),'Modo de arranque alterado.')
+    d=next((x for x in disks if x['kname']==f['device']['kname']),None)
+    check(d is not None,'Destino ausente.')
     checkid(d,disks)
     check(identity(d)==f['device'] and layout(d)==f['source_gpt'],'Geometria ou identidade diferente.')
     parts=sorted(d['children'],key=lambda x:x['start'])
-    check([x['partuuid'] for x in parts]==f['newparts'],'Partições alteradas desde o replace.')
+    check(d.get('ptuuid')==f['gpt'] and [x['partuuid'] for x in parts]==f['newparts'],'Partições alteradas desde o replace.')
     esp=dest+'-part2'
     check(os.path.realpath(esp)=='/dev/'+parts[1]['kname'] and
           os.path.realpath(dest+'-part3')=='/dev/'+parts[2]['kname'] and
           not any(parts[1]['mountpoints'] or []) and not parts[1].get('children') and
           parts[1]['partuuid'] not in f['source_parts'], 'ESP não corresponde ao destino.')
-    with exclusive(esp):
-        pass
+    usage(parts[1],aliases(),esp=True)
     return esp,parts[1]
 
 
-def boot_record(token,pool=None):
-    valid(r'[0-9a-f]{32}',token)
-    file=BASE/(token+'.boot')
-    check(file.is_file() and not file.is_symlink(),'Registo de arranque em falta.')
-    p=json.loads(file.read_text())
-    f=p['fixed']
-    check(f['node']==NODE and (pool is None or f['topology']['pool']==pool),'Nó ou pool divergente.')
-    return p
+def current_fixed(r):
+    """Rediscover only strong identities across a reboot. Never trust a reused path."""
+    f=json.loads(json.dumps(r['snapshot']['fixed']))
+    if 'newparts' in r['facts']:
+        f['newparts']=r['facts']['newparts']
+        f['gpt']=r['facts']['gpt']
+    boot_id=Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+    check(f['node']==NODE,'Nó divergente.')
+    if boot_id!=f['boot_id']:
+        disks,links=ls(),aliases()
+        def bind(saved,link):
+            check(not link.startswith(PORT) and any(known(saved[k]) for k in ('serial','wwn')),
+                  'Identidade física insuficiente após novo arranque.')
+            candidates=[d for d in disks if d['type']=='disk' and links.get(link) in paths(d)]
+            check(len(candidates)==1,'Referência divergente após novo arranque.')
+            current=candidates[0]
+            checkid(current,disks)
+            updated=identity(current)
+            check(all(saved[k]==updated[k] for k in saved if k not in ('kname','maj:min','diskseq')),
+                  'Disco diferente após novo arranque.')
+            return updated
+        f['device']=bind(f['device'],f['destination'])
+        f['source']=[bind(x,m['path']) for x,m in zip(f['source'],f['topology']['peers'])]
+        f['boot_id']=boot_id
+    return f
+
+
+def online(f,expected_guid=None,transient=False):
+    """Validate both the physical path tree and the GUID tree, including sibling groups."""
+    t=f['topology']
+    pool=t['pool']
+    guard(f)
+    check(run('zpool','get','-Ho','value','guid',pool)==t['guid'],'Outra pool.')
+    def tree(flag):
+        return rows(run('zpool','status',flag,pool),transient)
+    a,b=tree('-P'),tree('-g')
+    check(a==tree('-P') and b==tree('-g'),'Topologia alterada durante verificação.')
+    check(len(a)==len(b) and a[0][1]==pool and all((x[0],x[2])==(y[0],y[2]) for x,y in zip(a,b)),
+          'Estado ZFS divergente.')
+    check(len(set(x[1] for x in b[1:]))==len(b)-1,'GUIDs repetidos.')
+    if transient:
+        # A replacing vdev nests the old and new leaf under the selected slot.
+        # Collapse only that exact pair for the same checks as a final tree.
+        slots=[i for i,x in enumerate(a) if re.fullmatch(r'replacing-[0-9]+',x[1])]
+        if slots:
+            k=slots[0]
+            check(len(slots)==1 and k+2<len(a) and a[k][0]==a[0][0]+4 and
+                  a[k+1][0]==a[k+2][0]==a[k][0]+2 and a[k+1][1] in (t['old']['path'],t['old']['guid'])
+                  and b[k+1][1]==t['old']['guid'] and a[k+1][2] in FAILED and
+                  a[k][2] in ('ONLINE','DEGRADED'),'Grupo de reconstrução divergente.')
+            for view in (a,b):
+                view[k:k+3]=[(view[k][0],*view[k+2][1:])]
+    check(all(state=='ONLINE' or (transient and depth<=a[0][0]+2 and state=='DEGRADED')
+              for depth,_,state in a),'Pool ainda não está ONLINE.')
+    check(len(a)==1+sum(1+len(g['leaves']) for g in t['groups']),'Topologia final divergente.')
+    links=aliases()
+    disks=ls()
+    target=next((x for x in disks if x['kname']==f['device']['kname']),None)
+    check(target is not None and identity(target)==f['device'],'Destino divergente.')
+    checkid(target,disks)
+    i=1
+    found=None
+    for group in t['groups']:
+        check(a[i][1]==group['name'] and b[i][1]==group['guid'] and
+              a[i][0]==a[0][0]+2 and b[i][0]==b[0][0]+2,'Grupo ZFS alterado.')
+        i+=1
+        for leaf in group['leaves']:
+            check(a[i][0]==a[0][0]+4 and b[i][0]==b[0][0]+4,'Hierarquia alterada.')
+            path,guid=a[i][1],b[i][1]
+            if leaf['guid']==t['old']['guid']:
+                allowed={f['destination']+'-part3'} if f['profile']=='boot' else {f['destination'],f['destination']+'-part1'}
+                check(path in allowed and links.get(path) in paths(target),'Membro de destino divergente.')
+                found=valid(r'[1-9][0-9]{0,19}',guid)
+                check(found!=t['old']['guid'] and (not expected_guid or found==expected_guid),'GUID novo divergente.')
+            else:
+                check((path,guid)==(leaf['path'],leaf['guid']) and links.get(path) not in paths(target),
+                      'Membro saudável alterado.')
+            i+=1
+    for saved,peer in zip(f['source'],t['peers']):
+        match=[d for d in disks if links.get(peer['path']) in paths(d)]
+        check(len(match)==1 and identity(match[0])==saved,'Disco saudável alterado.')
+    check(found and run('zpool','get','-Ho','value','guid',pool)==t['guid'],'Outra pool.')
+    return found
+
+
+def initialized(f,uuid):
+    expected=dict(f['boot']['entries'])
+    expected[uuid.upper()]=expected[f['boot']['uuid'].upper()]
+    return dict(f['boot'],entries=expected)
+
+
+def verified_esp(f,uuid,accepted=None):
+    esp,part=boot_check(f,accepted)
+    check(part.get('fstype')=='vfat' and not part['ro'] and not part['rm'] and part['uuid'] and
+          part['uuid'].upper()==uuid.upper() and uuid.upper() not in f['boot']['entries'],
+          'UUID da ESP divergente.')
+    check(sum(1 for disk in ls() for dev in desc(disk) if
+              (dev.get('uuid') or '').upper()==uuid.upper())==1,'ESP duplicada.')
+    run('fsck.fat','-n',esp)
+    return esp,part
+
+
+def record_format(r,f):
+    online(f,r['facts']['new_guid'])
+    esp,part=boot_check(f)
+    uuid=valid(r'[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}',part.get('uuid'))
+    check(verified_esp(f,uuid)==(esp,part),'ESP alterada.')
+    ledger.advance(r,'ESP_FORMATTED',esp_uuid=uuid)
+
+
+def verify_files(esp,f):
+    # Read the FAT directory without mounting. Never infer physical bootability.
+    files=run('mdir','-i',esp,'-b','-s','::/').lower().splitlines()
+    def has(pattern):
+        return any(re.search(pattern,name) for name in files)
+    check(has(r'/vmlinuz-[^/]+$') and has(r'/initrd[.]img-[^/]+$'),'ESP sem kernel ou initrd.')
+    if f['boot']['mode']=='UEFI':
+        check(has(r'/efi/[^/]+/[^/]+[.]efi$'),'Carregador EFI ausente.')
+    check(has(r'/grub/grub[.]cfg$') if f['boot']['loader']=='GRUB' else
+          has(r'/loader/entries/[^/]+[.]conf$'),'Configuração de arranque ausente.')
+
+
+def reconcile(r):
+    """Only observe storage. Never replay mutations on a status request."""
+    f=current_fixed(r)
+    if r['phase']=='PREPARED':
+        ledger.advance(r,'CANCELLED')
+        return
+    if r['phase']=='GPT_WRITING':
+        parts,gpt=check_gpt(r['snapshot'])
+        ledger.advance(r,'GPT_VERIFIED',gpt=gpt,newparts=[x['partuuid'] for x in parts])
+    if r['phase'] in ('REPLACE_SUBMITTING','RESILVERING'):
+        status=run('zpool','status','-P',f['topology']['pool'])
+        transient=bool(re.search(r'resilver in progress|resilvering',status,re.I))
+        new=online(f,r['facts'].get('new_guid'),transient=transient)
+        if transient:
+            if r['phase']=='REPLACE_SUBMITTING':
+                ledger.advance(r,'RESILVERING',new_guid=new)
+            return
+        ledger.advance(r,'ZFS_VERIFIED',new_guid=new)
+    if r['phase']=='ZFS_VERIFIED':
+        online(f,r['facts']['new_guid'])
+        ledger.advance(r,'BOOT_PENDING' if f['profile']=='boot' else 'COMPLETE')
+    if r['phase']=='ESP_FORMATTING':
+        check(f['boot_id']==r['snapshot']['fixed']['boot_id'],'Resultado da formatação incerto após reinício.')
+        record_format(r,f)
+    if r['phase']=='BOOT_INITIALIZING':
+        uuid=r['facts']['esp_uuid']
+        actual=detect_boot(f['boot']['uuid'])
+        if actual==initialized(f,uuid):
+            online(f,r['facts']['new_guid'])
+            esp,_=verified_esp(f,uuid,actual)
+            verify_files(esp,f)
+            online(f,r['facts']['new_guid'])
+            verified_esp(f,uuid,actual)
+            ledger.advance(r,'COMPLETE')
 
 
 def boot_phrase(f):
@@ -782,72 +1080,149 @@ def preboot(f):
     return esp,part
 
 
-def review(pool):
+def next_action(r):
+    f=current_fixed(r)
+    phase=r['phase']
+    if phase=='GPT_VERIFIED':
+        check(f['boot_id']==r['snapshot']['fixed']['boot_id'],'Nova sessão após GPT. Rever manualmente.')
+        parts,gpt=check_gpt(r['snapshot'])
+        check(gpt==r['facts']['gpt'] and [x['partuuid'] for x in parts]==f['newparts'],'Partições divergentes.')
+        return 'replace',phrase(r['snapshot']),f
+    check(phase in ('BOOT_PENDING','ESP_FORMATTED','BOOT_INITIALIZING'),
+          'Resultado incerto. Rever manualmente.')
+    online(f,r['facts']['new_guid'])
+    if phase=='BOOT_PENDING':
+        preboot(f)
+        return 'format',boot_phrase(f),f
+    uuid=r['facts']['esp_uuid']
+    verified_esp(f,uuid)
+    return 'init','INIT '+boot_phrase(f),f
+
+
+def boot_record(token,pool=None):
+    valid(r'[0-9a-f]{32}',token)
+    r=ledger.active()
+    check(r and r['id']==token,'Registo de arranque em falta.')
+    f=r['snapshot']['fixed']
+    check(f['node']==NODE and (pool is None or f['topology']['pool']==pool),'Nó ou pool divergente.')
+    return r
+
+
+def observation(pool):
+    try:
+        return run('zpool','status','-P',pool)
+    except (Stop,OSError,subprocess.TimeoutExpired):
+        return tr('unknown')
+
+
+def review(pool,issue=True):
     valid(POOL,pool)
-    status=run('zpool','status','-P',pool)
-    out=dict(node=NODE,pool=pool,lang=LANG,status=status,ready=False,pending=False)
-    with lock():
-        found=[]
-        for path in BASE.glob('*.boot'):
-            p=boot_record(path.stem)
-            if p['fixed']['topology']['pool']==pool:
-                found.append((path.stem,p))
-        if not found:
+    out=dict(node=NODE,pool=pool,lang=LANG,status='',ready=False,pending=False,
+             readonly=not ledger.lab_enabled(BASE))
+    out['observedAt']=int(time.time())
+    # A busy worker holds the mutation lock. Journal reads remain available.
+    try:
+        with contextlib.ExitStack() as stack:
+            try:
+                stack.enter_context(lock())
+                busy=False
+            except Stop:
+                busy=True
+            r=ledger.active()
+            if list(BASE.glob('*.boot')):
+                out.update(pending=True,phase='LEGACY_REVIEW',blocked=tr('check'))
+                return out
+            if r is None:
+                out.update(status=tr('busy') if busy else observation(pool),pending=busy)
+                old=[x for x in ledger.records() if x['snapshot']['fixed']['topology']['pool']==pool]
+                if old and not busy:
+                    last=max(old,key=lambda x:x['events'][-1]['at'])
+                    out.update(phase=last['phase'],operation=last['id'])
+                return out
+            p=r['snapshot']
+            f=p['fixed']
+            event=r['events'][-1]
+            age=max(0,int(time.time())-event['at'])
+            out.update(lastChange=event['at'],pending=True,operation=r['id'],phase=r['phase'],elapsed=age,
+                       worker=event['worker'],running=busy,operationPool=f['topology']['pool'])
+            if f['topology']['pool']!=pool or busy:
+                out.update(blocked=tr('busy'),status=tr('busy') if age<120 else tr('check'))
+                return out
+            out.update(status=observation(pool),sourceInfo=p.get('sourceInfo',[]),targetInfo=p.get('targetInfo',[]),
+                       source=f['origin']['serial'],target=f['target_ref'],keep=protected_ids(f)[0],
+                       sourceKind=f['origin']['kind'],targetKind=f['target_kind'],boot=boot_label(f['boot']),
+                       esp=f['destination']+('-part2' if f['profile']=='boot' else ''))
+            try:
+                reconcile(r)
+                if r['phase'] in ledger.TERMINAL:
+                    out.update(pending=False,phase=r['phase'])
+                    return out
+                if r['phase']=='RESILVERING':
+                    out.update(phase=r['phase'],blocked=tr('busy'))
+                    return out
+                action,text,bound=next_action(r)
+                out['action']=action
+                if action=='replace':
+                    out['esp']=f['destination']+'-part3'
+                if out['readonly']:
+                    out.update(blocked=tr('readonly'))
+                    return out
+                d=next(x for x in ls() if x['kname']==bound['device']['kname'])
+                check(identity(d)==bound['device'],'Disco alterado.')
+                out['targetInfo']=disk_details(d,aliases())
+                out.update(ready=True,phrase=text)
+                if issue:
+                    out.update(token=r['id'],proof=challenge('boot',r['id'],[r,bound,action],LANG))
+            except (Stop,OSError,subprocess.TimeoutExpired,StopIteration) as exc:
+                out.update(blocked=diagnostic(str(exc)))
+                if r['phase'] in ('GPT_WRITING','REPLACE_SUBMITTING','ESP_FORMATTING','BOOT_INITIALIZING'):
+                    out['uncertain']=True
+            out['phase']=r['phase']
             return out
-        check(len(found)==1,'Arranques pendentes ambíguos.')
-        token,p=found[0]
-        f=p['fixed']
-        out.update(sourceInfo=p['sourceInfo'],targetInfo=p['targetInfo'])
-        out.update(pending=True,source=f['origin']['serial'],target=f['target_ref'],
-                   keep=protected_ids(f)[0],sourceKind=f['origin']['kind'],targetKind=f['target_kind'],boot=boot_label(f['boot']),esp=f['destination']+'-part2')
-        try:
-            preboot(f)
-        except (Stop,OSError) as exc:
-            out['blocked']=diagnostic(str(exc))
-            audit(['boot-wait',str(exc)])
-            return out
-        current=next(x for x in ls() if x['kname']==f['device']['kname'])
-        check(identity(current)==f['device'],'Disco alterado.')
-        out['targetInfo']=disk_details(current,aliases())
-        out.update(ready=True,token=token,proof=challenge('boot',token,p,LANG),phrase=boot_phrase(f))
+    except (ledger.JournalError,ValueError,OSError,KeyError):
+        out.update(pending=True,phase='NEEDS_REVIEW',blocked=tr('check'),ready=False)
         return out
 
 
 def boot(token,web=None):
     with lock():
-        record=boot_record(token,web['pool'] if web else None)
-        f=record['fixed']
+        lab_required()
+        r=boot_record(token,web['pool'] if web else None)
+        p=r['snapshot']
+        reconcile(r)
+        action,text,f=next_action(r)
         if web:
-            consume(web['proof'],'boot',token,record,LANG)
-            confirm_serials(record,web['source'],web['target'])
-            check(web['ack']=='1' and web['confirm']==boot_phrase(f),'Confirmação de arranque inválida.')
+            consume(web['proof'],'boot',token,[r,f,action],LANG)
+            confirm_serials(p,web['source'],web['target'])
+            check(web['ack']=='1' and web['confirm']==text,'Confirmação de arranque inválida.')
         else:
             check(sys.stdin.isatty(),'É necessário terminal local interativo.')
-            language(record['lang'])
-        esp,part=preboot(f)
-        print(tr('esp')+'  '+esp+'   [ '+f['target_ref']+' ]   '+boot_label(f['boot'])+' · '+tr('boot'))
-        text=boot_phrase(f)
-        if not web:
+            language(p['lang'])
+            print(action, f['origin']['serial'], f['target_ref'], f['destination'], boot_label(f['boot']))
+            confirm_serials(p,input(tr('source')+' > '),input(tr('target')+' > '))
             check(input(tr('type')+' '+text+' > ')==text,'Cancelado.')
-        check(preboot(f)==(esp,part),'Destino alterado.')
-        audit_step(token,'ESP · '+tr('target')+' '+esp)
-        guard(f)
-        print(run('proxmox-boot-tool','format',esp,write=True))
-        run('udevadm','settle','--timeout=15')
-        esp2,new=boot_check(f)
-        check(esp==esp2 and new['partuuid']==part['partuuid'] and new['fstype']=='vfat' and
-              new['uuid'] and new['uuid'].upper() not in f['boot']['entries'],'Falhou a validação da nova ESP.')
-        audit_step(token,boot_label(f['boot'])+' · '+esp)
-        guard(f)
+        check(next_action(r)==(action,text,f),'Destino alterado.')
+        if action=='replace':
+            submit_replace(r)
+            return
+        if action=='format':
+            esp,part=preboot(f)
+            def before_format():
+                online(f,r['facts']['new_guid'])
+                check(preboot(f)==(esp,part),'Destino alterado.')
+            write_step(r,'ESP_FORMATTING',esp,('proxmox-boot-tool','format',esp),before_format,part)
+            run('udevadm','settle','--timeout=15')
+            record_format(r,f)
+        uuid=r['facts']['esp_uuid']
+        esp,part=verified_esp(f,uuid)
+        def before_init():
+            online(f,r['facts']['new_guid'])
+            check(verified_esp(f,uuid)==(esp,part),'ESP alterada.')
         mode=['grub'] if f['boot']['loader']=='GRUB' else []
-        print(run('proxmox-boot-tool','init',esp,*mode,write=True))
-        after=detect_boot(f['boot']['uuid'],new['uuid'])
-        expected=dict(f['boot']['entries'])
-        expected[new['uuid'].upper()]=expected[f['boot']['uuid'].upper()]
-        check(after==dict(f['boot'],entries=expected),'Modo ou ESP divergente após inicialização.')
-        print(boot_label(after),new['uuid'])
-        (BASE/(token+'.boot')).unlink()
-        audit_step(token,'ESP OK · '+boot_label(after)+' → '+tr('check'))
+        write_step(r,'BOOT_INITIALIZING',esp,('proxmox-boot-tool','init',esp,*mode),before_init,part)
+        reconcile(r)
+        check(r['phase']=='COMPLETE','Inicialização pendente. Rever manualmente.')
+        audit_step(r['id'],'ESP OK · '+boot_label(f['boot'])+' → '+tr('check'))
 
 
 def choose(title,options):
@@ -870,7 +1245,8 @@ def wizard(preview=False):
     d=choose('3 / '+tr('target'),[(x,x['text']) for x in inv['choices']])
     result=plan(pool,leaf,d['path'],inv['tag'],d['tag'])
     print('\n4 / '+tr('preview')+'\n'+result['summary'])
-    if preview:
+    if preview or result['blocked']:
+        if result['blocked']: print(result['blocked'])
         (BASE/result['token']).unlink()
         return
     if input(tr('next')+' · '+tr('type')+' ZFS · Enter = '+tr('cancel')+' > ')!='ZFS':
@@ -881,7 +1257,11 @@ def wizard(preview=False):
 
 
 def api():
+    global WORKER
     data=json.load(sys.stdin)
+    WORKER=data.pop('_worker','')
+    if WORKER:
+        valid(r'UPID:[A-Za-z0-9._:@!-]{1,250}',WORKER)
     language(data.get('lang','en'))
     check(data['node']==NODE,'Nó diferente.')
     op=data['op']
@@ -912,7 +1292,7 @@ def api():
 def main():
     parser=argparse.ArgumentParser(description='Disk Replace Wizard')
     parser.add_argument('--lang',default=None)
-    parser.add_argument('action',choices=['wizard','preview','arm','boot','api','cancel'],default='wizard',nargs='?')
+    parser.add_argument('action',choices=['wizard','preview','arm','boot','api','cancel','status'],default='wizard',nargs='?')
     parser.add_argument('token',nargs='?',default='')
     args=parser.parse_args()
     language(args.lang or default_locale())
@@ -924,7 +1304,11 @@ def main():
     for file in BASE.iterdir():
         if re.fullmatch(r'(?:[0-9a-f]{32}(\.ok)?|[0-9a-f]{48}\.web)',file.name) and time.time()-file.stat().st_mtime>TTL+60:
             file.unlink(missing_ok=True)
-    if args.action=='cancel':
+    if args.action=='status':
+        status=review(args.token,issue=False)
+        for k in ('proof','token'): status.pop(k,None)
+        print(json.dumps(status,ensure_ascii=False,indent=2))
+    elif args.action=='cancel':
         valid(r'[0-9a-f]{32}',args.token)
         with lock():
             for suffix in ('','.ok'):
@@ -945,6 +1329,6 @@ if __name__=='__main__':
         main()
     except (Exception, KeyboardInterrupt) as e:
         msg=str(e) or 'Cancelado.'
-        audit(['stop',diagnostic(msg),msg])
+        audit(['stop',diagnostic(msg)])
         print(diagnostic(msg),file=sys.stderr)
         sys.exit(1)

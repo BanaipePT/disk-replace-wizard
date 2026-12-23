@@ -37,15 +37,15 @@ class Distribution(unittest.TestCase):
 
     def test_release_metadata(self):
         control = (ROOT / 'build.py').read_text()
-        self.assertIn('Version: 0.4.0~beta', control)
+        self.assertIn('Version: 0.5.0~beta', control)
         for file in ('README.md', 'RELEASE.md', 'GUIDE.pt-PT.md', 'scripts/package.sh',
                      '.github/workflows/build.yml'):
-            self.assertIn('disk-replace-wizard_0.4.0-beta_all.deb', (ROOT / file).read_text())
+            self.assertIn('disk-replace-wizard_0.5.0-beta_all.deb', (ROOT / file).read_text())
 
     def test_workflow_publish_gate(self):
         workflow = (ROOT / '.github/workflows/build.yml').read_text()
-        for rule in ("github.event_name == 'push'", "github.ref == 'refs/tags/v0.4.0-beta'",
-                     'github.event.repository.private == true', 'github.event.repository.fork == false',
+        for rule in ("github.event_name == 'push'", "github.ref == 'refs/tags/v0.5.0-beta'",
+                     'github.event.repository.private == false', 'github.event.repository.fork == false',
                      'needs: build', '--verify-tag', '--prerelease'):
             self.assertIn(rule, workflow)
         self.assertNotIn('pull_request_target', workflow)

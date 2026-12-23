@@ -3,20 +3,22 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p dist
-file=disk-replace-wizard_0.4.0-beta_all.deb
+file=disk-replace-wizard_0.5.0-beta_all.deb
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 export SOURCE_DATE_EPOCH=1782864000
 python3 build.py "$tmp/$file"
 test "$(dpkg-deb -f "$tmp/$file" Package)" = disk-replace-wizard
-test "$(dpkg-deb -f "$tmp/$file" Version)" = '0.4.0~beta'
-dpkg --compare-versions '0.4.0~beta' lt '0.4.0'
+test "$(dpkg-deb -f "$tmp/$file" Version)" = '0.5.0~beta'
+dpkg --compare-versions '0.5.0~beta' gt '0.4.0~beta'
+dpkg --compare-versions '0.5.0~beta' lt '0.5.0'
 dpkg-deb --raw-extract "$tmp/$file" "$tmp/root"
 (
     cd "$tmp/root"
     md5sum -c DEBIAN/md5sums
     for script in DEBIAN/{prerm,postinst,postrm} usr/sbin/*; do sh -n "$script"; done
     test -x usr/sbin/disk-replace-wizard-plugin
+    test -f usr/lib/disk-replace-wizard/drw_ledger.py
     test -f usr/lib/systemd/system/disk-replace-wizard-render.service
     test -f usr/lib/disk-replace-wizard/DiskReplaceWizard.pm
     test -f usr/share/doc/disk-replace-wizard/LICENSE

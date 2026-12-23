@@ -35,9 +35,10 @@ sub register_route {
             my $user=$rpc->get_user();
             die "root\@pam only\n" unless $user eq 'root@pam';
             die "wrong node\n" unless $p->{node} eq PVE::INotify::nodename();
-            my $input=JSON::PP::encode_json($p);
+            die "reserved field\n" if exists $p->{_worker};
             my $exec=sub {
-                my ($worker)=@_;
+                my ($worker,$upid)=@_;
+                my $input=JSON::PP::encode_json(defined($upid) ? {%$p,_worker=>$upid} : $p);
                 my ($out,$err)=('','');
                 my $ok=eval {
                     PVE::Tools::run_command(
@@ -52,7 +53,7 @@ sub register_route {
                 return $out;
             };
             if ($p->{op} eq 'apply' || $p->{op} eq 'boot') {
-                return $rpc->fork_worker('diskreplacewizard',undef,$user,sub { $exec->(1); });
+                return $rpc->fork_worker('diskreplacewizard',undef,$user,sub { $exec->(1,$_[0]); });
             }
             return $exec->(0);
         },

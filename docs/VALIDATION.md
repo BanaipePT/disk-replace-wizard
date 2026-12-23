@@ -1,0 +1,18 @@
+# Validation scope for v0.5.0-beta
+
+Use a disposable lab node only. The default installation permits inspection. Each release build runs the tests in a fresh environment. See the workflow for the exact revision and logs.
+
+| Area | Automated evidence | Still needs a lab |
+| --- | --- | --- |
+| T01–T07 · persistence | Real temporary journals, fsync failures, lost replies, corrupt or missing records, simulated reboot and stale proofs | Power loss, filesystem faults, VM restart at each phase |
+| T08–T13 · device selection | Changed aliases, device numbers, disk sequence, busy partitions, two candidate disks | Kernel reservations with real utilities, hot removal, full inactive control disk hashes |
+| T14–T18 · pool | Synthetic path and GUID trees, changed peers, nested replacement and final online state | Live mirror and RAIDZ reconstruction, external maintenance |
+| T19–T23 · boot | Simulated BIOS and UEFI, failed format or init, missing boot files, no repeated format | Physical boot from each disk, Secure Boot, synchronization of other ESPs |
+| T24–T26 · existing content | Synthetic UFS, mounts, protected filesystems, duplicate IDs and config references | Actual VM and container mappings, remote consumers and controller aliases |
+| T27–T29 · concurrent use | Real file locks, busy status reads, single-use approvals and lost responses | Long-running tasks and service interruptions under load |
+| T30–T32 · maintenance | Mocked services, overlay rollback, pending data operation and Debian archive inspection | Real install, upgrade, emergency detachment and removal on each PVE version |
+| T33–T36 · interface | Perl route stubs, simulated Ext JS, 37 locales, wrong user, node and confirmation rejection | Actual PVE permissions, browser rendering, human translation review and hardware identification |
+
+Run `bash testar.sh` for the Python, JavaScript and Perl suites. Run `bash scripts/test-images.sh` with gdisk, dosfstools and mtools installed. The latter creates temporary regular files, checks GPT cloning with fresh partition GUIDs, and reads synthetic FAT directory entries. It never mounts a filesystem or starts a VM. The boot files are placeholders. Run `bash scripts/package.sh` to build and inspect the archive without executing maintainer scripts.
+
+On a dedicated node, record PVE, kernel, OpenZFS, utility and controller versions. Before and after each trial compare the complete contents of an unused control disk, the selected device paths, partition IDs and healthy-member sentinel files. Account for normal ZFS metadata changes and synchronization of registered ESPs. Interrupt each phase and inspect the journal from a second session. Reject any unexplained write, automatic destructive retry, silent loss of pending state or failed independent boot. Keep evidence containing hardware identifiers private.

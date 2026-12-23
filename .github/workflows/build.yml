@@ -3,7 +3,7 @@ name: Build and test
 on:
   push:
     branches: [main]
-    tags: ['v0.4.0-beta']
+    tags: ['v0.5.0-beta']
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -24,6 +24,11 @@ jobs:
         with:
           node-version: '22'
       - run: bash testar.sh
+      - name: Check GPT and FAT on temporary files
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gdisk dosfstools mtools
+          bash scripts/test-images.sh
       - run: bash scripts/package.sh
       - uses: actions/upload-artifact@v4
         with:
@@ -36,9 +41,9 @@ jobs:
           retention-days: 7
 
   prerelease:
-    name: Publish private beta
+    name: Publish public beta
     needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/tags/v0.4.0-beta' && github.event.repository.private == true && github.event.repository.fork == false
+    if: github.event_name == 'push' && github.ref == 'refs/tags/v0.5.0-beta' && github.repository == 'BanaipePT/disk-replace-wizard' && github.event.repository.private == false && github.event.repository.fork == false
     permissions:
       contents: write
     runs-on: ubuntu-24.04
@@ -53,7 +58,7 @@ jobs:
         run: |
           set -euo pipefail
           (cd dist && sha256sum -c SHA256SUMS)
-          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
-          gh release create v0.4.0-beta --verify-tag --prerelease \
-            --repo "$GITHUB_REPOSITORY" --title "Disk Replace Wizard v0.4.0-beta" \
-            --notes-file RELEASE.md dist/disk-replace-wizard_0.4.0-beta_all.deb dist/SHA256SUMS
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = false
+          gh release create v0.5.0-beta --verify-tag --prerelease \
+            --repo "$GITHUB_REPOSITORY" --title "Disk Replace Wizard v0.5.0-beta" \
+            --notes-file RELEASE.md dist/disk-replace-wizard_0.5.0-beta_all.deb dist/SHA256SUMS

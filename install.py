@@ -13,6 +13,10 @@ import stat
 import subprocess
 import sys
 import tempfile
+sys.dont_write_bytecode=True
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+import drw_ledger as ledger
+
 
 ROOT=Path('/usr/lib/disk-replace-wizard')
 HERE=Path(__file__).resolve().parent
@@ -142,9 +146,9 @@ def probe():
     bundle()
     check_previous()
     require(HERE==ROOT,'Install the .deb package first')
-    for name in ('pveversion','zpool','lsblk','wipefs','findmnt','sgdisk','blockdev','udevadm','proxmox-boot-tool','pvesh','systemctl'):
+    for name in ('pveversion','zpool','lsblk','wipefs','findmnt','sgdisk','fsck.fat','mdir','blockdev','udevadm','proxmox-boot-tool','pvesh','systemctl'):
         require(shutil.which(name,path=ENV['PATH']),name)
-    for path in (ROOT,ROOT/'DiskReplaceWizard.pm',ROOT/'api.pl',ROOT/'replacement.py',ROOT/'ui.js',ROOT/'locales.json'):
+    for path in (ROOT,ROOT/'DiskReplaceWizard.pm',ROOT/'api.pl',ROOT/'replacement.py',ROOT/'drw_ledger.py',ROOT/'ui.js',ROOT/'locales.json'):
         info=path.lstat()
         require(info.st_uid==0 and not info.st_mode & 0o022 and not stat.S_ISLNK(info.st_mode),str(path))
     flags=perl_flags(Path('/usr/bin/pvesh'))
@@ -219,13 +223,16 @@ def disable():
 
 
 @contextlib.contextmanager
-def maintenance():
+def maintenance(recovery=False,emergency=False):
     STATE.mkdir(mode=0o700,exist_ok=True)
     st=STATE.lstat()
     require(stat.S_ISDIR(st.st_mode) and st.st_uid==os.geteuid() and not st.st_mode & 0o077,'Unsafe state')
     with (STATE/'lock').open('a') as f:
         fcntl.flock(f,fcntl.LOCK_EX | fcntl.LOCK_NB)
-        require(not list(STATE.glob('*.boot')),'ESP pending. Complete boot first.')
+        if not emergency:
+            require(not list(STATE.glob('*.boot')),'Legacy ESP pending. Complete boot first.')
+            pending=ledger.active()
+            require(recovery or pending is None,'Pending operation. Review status before maintenance.')
         yield
 
 
@@ -237,19 +244,32 @@ def invalidate():
 
 def main():
     parser=argparse.ArgumentParser(description='Disk Replace Wizard · server add-on')
-    parser.add_argument('action',choices=['check','enable','disable','status','render'])
-    action=parser.parse_args().action
+    parser.add_argument('action',choices=['check','enable','disable','status','render','init-state','read-only','detach-ui'])
+    parser.add_argument('--lab-writes',action='store_true',help='Disposable test node only. Resets on reboot.')
+    args=parser.parse_args()
+    action=args.action
+    require(not args.lab_writes or action=='enable','Use enable --lab-writes')
     require(os.geteuid()==0,'root required')
     os.umask(0o022)
+    if action=='init-state':
+        ledger.initialize()
+        return
     if action=='render':
         render()
         return
     if action=='check':
+        ledger.check_root()
         probe()
         if not any(installed(n) for n in SERVICES):
             for name in SERVICES:
                 service_flags(name)
     elif action=='status':
+        print('Lab writes enabled' if ledger.lab_enabled(STATE) else 'Read-only')
+        pending=ledger.active()
+        if pending:
+            print(pending['id'],pending['phase'],pending['snapshot']['fixed']['topology']['pool'])
+        if list(STATE.glob('*.boot')):
+            print('Legacy ESP pending')
         present=[n for n in SERVICES if installed(n)]
         if present:
             require(len(present)==2,'Incomplete configuration')
@@ -258,12 +278,17 @@ def main():
         else:
             print('Disk Replace Wizard · disabled')
     else:
-        with maintenance():
+        with maintenance(recovery=action=='enable',emergency=action in ('detach-ui','read-only')):
+            marker=STATE/'lab-writes'
+            marker.unlink(missing_ok=True)
+            invalidate()
             if action=='enable':
                 enable()
-            else:
+                if args.lab_writes:
+                    ledger.atomic(marker,b'v0.5.0-beta\n')
+                    print('Lab writes enabled until reboot. Disposable media only.')
+            elif action in ('disable','detach-ui'):
                 disable()
-            invalidate()
     print(action+' OK')
 
 

@@ -36,7 +36,7 @@ function setup(cookie='pt',defaultLang='en',lang='pt') {
     const reply=data=>requests.at(-1).success({result:{data:JSON.stringify(data)}});
     const inventory={old:leaf,node:'lab-01',pool:'rpool',state:'REMOVED',lang,tag:'tag',origin:{serial:old,via:'ZFS by-id'},
         choices:[{path:dest,tag:'key',text:'SSD',serial:target,wwn:'0x1234'}]};
-    const plan={boot:'BIOS · GRUB',phrase:'ZFS rpool 98765',summary:'Plan',token,old:leaf,node:'lab-01',pool:'rpool',lang,
+    const plan={blocked:'',boot:'BIOS · GRUB',phrase:'ZFS rpool 98765',summary:'Plan',token,old:leaf,node:'lab-01',pool:'rpool',lang,
         source:old,target,dest,wwn:'0x1234',keep:[good]};
     const prepare=(override={})=>{
         btn.handler();
@@ -167,7 +167,7 @@ test('status without selection',()=>{
 });
 test('boot requires new identifiers and checkbox',()=>{
   const s=setup();s.statusBtn.handler();
-  s.reply({lang:'pt',node:'lab-01',pool:'rpool',status:'ONLINE',ready:true,pending:true,token,proof:'a'.repeat(48),
+  s.reply({lang:'pt',node:'lab-01',pool:'rpool',status:'ONLINE',action:'format',ready:true,pending:true,token,proof:'a'.repeat(48),
     target,source:old,keep:good,esp:dest+'-part2',boot:'UEFI · GRUB',phrase:'GRUB '+target});
   const go=s.button(s.t.esp);assert.equal(go.disabled,true);
   for(const [id,value] of [['bootSource',old],['bootTarget',target],['bootConfirm','GRUB '+target]])
@@ -187,4 +187,50 @@ test('WWN and GUID labels are not described as serial numbers',()=>{
   assert.ok(s.field('Source').fieldLabel.includes('ZFS GUID'));
   assert.ok(s.field('Target').fieldLabel.includes('WWN'));
   s.authorize('98765',d.serial);assert.equal(s.button(s.t.execute).disabled,false);
+});
+test('read-only plan keeps details and cannot authorize',()=>{
+    const s=setup();s.prepare({blocked:s.t.readonly});s.authorize();
+    const go=s.button(s.t.execute);
+    assert.ok(go.hidden && go.disabled);go.handler();
+    assert.equal(s.requests.length,2);
+    assert.ok(s.handles.some(x=>x.html?.includes(s.t.readonly)));
+});
+test('busy operation can be reviewed without a disk selection',()=>{
+    const s=setup();s.statusBtn.handler();
+    s.reply({lang:'pt',node:'lab-01',pool:'rpool',status:'',ready:false,pending:true,
+        running:true,phase:'GPT_WRITING',elapsed:200,worker:'UPID:demo:'});
+    const text=s.find('Window').items[0].value;
+    for(const word of ['200 s','UPID:demo:','GPT_WRITING']) assert.ok(text.includes(word));
+    assert.equal(s.button(s.t.esp),undefined);
+});
+for(const [action,phrase,label,part] of [['init','INIT GRUB '+target,'proxmox-boot-tool init',2],
+    ['replace','ZFS rpool 98765',catalog.pt.replace,3]]){
+    test('recovery requires confirmations for '+action,()=>{
+        const s=setup();s.statusBtn.handler();
+        s.reply({lang:'pt',node:'lab-01',pool:'rpool',status:'',ready:true,pending:true,
+            token,proof:'a'.repeat(48),target,source:old,keep:good,esp:dest+'-part'+part,
+            boot:'BIOS · GRUB',action,phrase});
+        assert.equal(s.button(s.t.esp),undefined);
+        const go=s.button(label);
+        assert.equal(go.disabled,true);
+        for(const [id,value] of [['bootSource',old],['bootTarget',target],['bootConfirm',phrase]])
+            s.handles.find(x=>x.itemId===id).setValue(value);
+        s.find('Checkbox').setValue(true);
+        assert.equal(go.disabled,false);go.handler();go.handler();
+        assert.equal(s.requests.length,2);assert.equal(s.requests[1].params.confirm,phrase);
+    });
+}
+for(const flag of ['uncertain','running','readonly','blocked']){
+    test('refuse contradictory recovery state '+flag,()=>{
+        const s=setup();s.statusBtn.handler();
+        s.reply({lang:'pt',node:'lab-01',pool:'rpool',status:'',ready:true,pending:true,
+            token,proof:'a'.repeat(48),target,source:old,keep:good,esp:dest+'-part2',
+            boot:'BIOS · GRUB',action:'format',phrase:'GRUB '+target,[flag]:true});
+        assert.equal(s.button(s.t.esp),undefined);
+    });
+}
+test('no late authorization after closing modal',()=>{
+    const s=setup();s.prepare();s.authorize();s.button(s.t.execute).handler();
+    s.find('Window').close();s.approve();
+    assert.equal(s.state.confirm,undefined);assert.equal(s.requests.length,3);
 });

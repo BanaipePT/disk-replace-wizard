@@ -50,7 +50,7 @@ test('click source and target opens actual modal details',()=>{
     const e=page();
     const click=drw=>e.board.onclick({target:{closest:()=>({dataset:{drw}})}});
     click('source');assert.ok(e.details.open);assert.ok(e.info.innerHTML.includes('REMOVED'));e.xx.onclick();
-    e.dest.value='0';e.dest.onchange();click('target');assert.ok(e.details.open);
+    e.dest.value='3';e.dest.onchange();click('target');assert.ok(e.details.open);
     assert.ok(e.info.innerHTML.includes('480 GiB'));e.closeDetails.onclick();assert.ok(e.wizard.open);
 });
 for (const [index,target] of [['0','DEMONEW0003'],['1','0x5000dddd00000002'],['2','pci-0000:03:00.0-ata-4']]){
@@ -63,3 +63,9 @@ for (const [index,target] of [['0','DEMONEW0003'],['1','0x5000dddd00000002'],['2
         fill(e,'98765',target);e.run.onclick();e.accept.onclick();assert.ok(e.notice.textContent.includes('ESP OK'));
     });
 }
+test('UFS target remains inspectable but cannot be erased',()=>{
+    const e=page();e.dest.value='3';e.dest.onchange();e.run.onclick();
+    assert.ok(e.notice.textContent.includes(langs.pt.protected));
+    fill(e,'DEMOOLD0001','DEMOUSED004');assert.ok(e.run.disabled);
+    e.run.onclick();assert.ok(!e.final.open);
+});

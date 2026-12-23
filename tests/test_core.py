@@ -53,14 +53,26 @@ class Wizard(unittest.TestCase):
         self.tmp=tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         replace(z,'BASE',Path(self.tmp.name))
+        durable=tempfile.TemporaryDirectory()
+        self.addCleanup(durable.cleanup)
+        replace(z.ledger,'ROOT',Path(durable.name)/'state')
+        z.ledger.initialize()
+        self.real_lab=z.ledger.lab_enabled
+        replace(z.ledger,'lab_enabled',return_value=True)
+        self.real_reservation=z.reservation
+        replace(z,'reservation',side_effect=lambda *a:contextlib.nullcontext())
         replace(z,'NODE','lab-01')
         replace(z,'firmware',return_value=('BIOS',None))
         replace(z,'LANG','pt')
         self.a=disk('sda','DEMOGOOD002','0x5000000000000002')
         self.a['children']=layout('sda')
+        self.a['ptuuid']='original-disk'
         self.b=disk('sdb','DEMONEW0003','0x5000000000000003')
         self.b['children']=[part('sdb',n,n*100,sz,'freebsd','ufs' if n==2 else None)
                             for n,sz in enumerate([2**20,8*2**30,16*2**30,480*2**30,65536,8*2**20],1)]
+        self.used=copy.deepcopy(self.b)
+        self.b.update(children=[],pttype=None)
+        self.boot_id='fake-boot'
         self.c=disk('sdc','000111','0x1234')
         self.devices=[self.a,self.b,self.c]
         self.links={A:'/dev/sda',A+'-part3':'/dev/sda3',B:'/dev/sdb',C:'/dev/sdc'}
@@ -81,7 +93,7 @@ class Wizard(unittest.TestCase):
         orig=Path.read_text
         def read(p,*a,**kw):
             if p.name=='diskseq': return self.seq
-            if p.name=='boot_id': return 'fake-boot'
+            if p.name=='boot_id': return self.boot_id
             return orig(p,*a,**kw)
         replace(Path,'read_text',read)
         replace(z,'audit')
@@ -103,8 +115,16 @@ class Wizard(unittest.TestCase):
                 return self.s.replace(OLD if OLD in self.s else OLD[:-6],self.writes[-1][-1])
             return self.s
         if a[:3]==('zpool','status','-g'):
-            return self.s.replace('mirror-0','777').replace(OLD,self.oldguid).replace(A+'-part3','888')
+            return (self.s.replace('mirror-0','777').replace(OLD,self.oldguid).replace(A+'-part3','888')
+                    .replace(B+'-part3','999').replace(OLD[:-6],self.oldguid).replace(A,'888').replace(B,'999'))
         if a[:2]==('zpool','get'): return self.poolguid
+        if a[0]=='fsck.fat':
+            assert a==('fsck.fat','-n',B+'-part2')
+            return ''
+        if a[0]=='mdir':
+            assert a==('mdir','-i',B+'-part2','-b','-s','::/')
+            return '::/EFI/proxmox/test/vmlinuz-test\n::/EFI/proxmox/test/initrd.img-test\n::/EFI/BOOT/BOOTx64.efi\n::/grub/grub.cfg\n::/loader/entries/test.conf'
+        if a[0]=='pvesh': return '[]'
         if a[0]=='findmnt': return self.root
         if a[0]=='wipefs': return ''
         if a[0]=='proxmox-boot-tool':
@@ -112,7 +132,9 @@ class Wizard(unittest.TestCase):
             if a[1]=='format': self.b['children'][1].update(fstype='vfat',uuid='ABCD-1234')
             if a[1]=='init': self.boot+='\nABCD-1234 is configured with: '+('grub' if a[-1]=='grub' else 'uefi')+' (versions: test)'
             return ''
+        if a[:2]==('sgdisk','--verify'): return 'No problems found.'
         if a[0]=='sgdisk' and write:
+            self.b.update(pttype='gpt',ptuuid='fresh-disk')
             self.b['children']=layout('sdb')
         if a[0] in ('blockdev','udevadm','sgdisk') or a[:2]==('zpool','replace'): return ''
         raise AssertionError(a)
@@ -133,6 +155,7 @@ class Wizard(unittest.TestCase):
 
     def apply(self):
         z.apply(self.token,self.phrase,'DEMOOLD0001','DEMONEW0003','1')
+        self.token=z.ledger.active()['id']
 
     def blocked(self):
         with self.assertRaises(z.Stop): self.apply()
@@ -185,6 +208,7 @@ class Wizard(unittest.TestCase):
         self.assertFalse(list(z.BASE.glob('*.boot')))
 
     def test_other_pool_member(self):
+        self.b.update(copy.deepcopy(self.used))
         self.replace(Path,'iterdir',return_value=[])
         self.replace(Path,'is_dir',return_value=True)
         self.replace(Path,'glob',return_value=[])
@@ -193,6 +217,7 @@ class Wizard(unittest.TestCase):
         with self.assertRaisesRegex(z.Stop,'Membro de uma pool'): self.real_usage(self.b,self.links)
 
     def test_initial_demo_six_partitions(self):
+        self.b.update(copy.deepcopy(self.used))
         self.simulate()
         self.assertEqual(self.writes,[])
         self.assertIn('sdb6',self.plan['summary'])
@@ -214,7 +239,7 @@ class Wizard(unittest.TestCase):
         self.ready()
         self.apply()
         self.s=self.s.replace(OLD,B+'-part3').replace('REMOVED','ONLINE').replace('DEGRADED','ONLINE')
-        self.answer.return_value='GRUB DEMONEW0003'
+        self.answer.side_effect=['DEMOOLD0001','DEMONEW0003','GRUB DEMONEW0003']
         z.boot(self.token)
         self.assertEqual(self.writes[2:],[('proxmox-boot-tool','format',B+'-part2'),
                          ('proxmox-boot-tool','init',B+'-part2','grub')])
@@ -231,15 +256,18 @@ class Wizard(unittest.TestCase):
         self.s=self.s.replace(OLD,OLD[:-6]).replace(A+'-part3',A)
         self.b.update(children=[],pttype=None)
         self.a['children']=[]
-        self.replace(z,'topology',return_value=dict(pool='tank',guid='331',groups=[dict(leaves=[dict(path=A,state='ONLINE')])],
-                    old=dict(path=OLD[:-6],guid=G,state='FAULTED'),peers=[dict(path=A)]))
-        p=z.inspect('tank',OLD[:-6],B)
+        p=z.inspect('rpool',OLD[:-6],B)
         z.execute(p,'123')
-        self.assertEqual(self.writes,[('zpool','replace','tank',G,B)])
+        self.assertEqual(self.writes,[('zpool','replace','rpool',G,B)])
+        self.assertTrue(z.review('rpool')['pending'])
+        self.s=self.s.replace(OLD[:-6],B).replace('REMOVED','ONLINE').replace('DEGRADED','ONLINE')
+        self.assertEqual(z.review('rpool')['phase'],'COMPLETE')
 
     def test_prevent_replay(self):
         self.ready()
+        original=self.token
         self.apply()
+        self.token=original
         with self.assertRaises(z.Stop): self.apply()
         self.assertEqual(len(self.writes),2)
 
@@ -327,6 +355,7 @@ class Wizard(unittest.TestCase):
         with self.assertRaises(z.Stop): z.api()
 
     def test_protected_signatures(self):
+        self.b.update(copy.deepcopy(self.used))
         self.replace(Path,"iterdir",return_value=[])
         for sig in ('zfs_member','LVM2_member','crypto_LUKS','linux_raid_member','ext4','ntfs','swap'):
             self.b['children'][1]['fstype']=sig
@@ -460,7 +489,7 @@ class Wizard(unittest.TestCase):
         self.ready()
         self.apply()
         self.s=self.s.replace(OLD,B+'-part3').replace('REMOVED','ONLINE').replace('DEGRADED','ONLINE')
-        self.answer.return_value='GRUB DEMONEW0003'
+        self.answer.side_effect=['DEMOOLD0001','DEMONEW0003','GRUB DEMONEW0003']
         def hook(*a):
             if a[0]=='udevadm': self.links[B+'-part2']='/dev/sda2'
         self.hook=hook
@@ -670,6 +699,7 @@ class Wizard(unittest.TestCase):
         self.assertNotIn(B,[x['path'] for x in r['choices']])
 
     def test_info_no_writes(self):
+        self.b.update(copy.deepcopy(self.used))
         inv=self.web('inventory',leaf=OLD)
         self.assertIn(G,str(inv['details']))
         d=next(x for x in inv['choices'] if x['path']==B)
@@ -819,7 +849,7 @@ for name,fn in {
     'multiple_faults':lambda s:setattr(s,'s',s.s.replace('ONLINE','FAULTED')),
     'counter':lambda s:setattr(s,'s',s.s.replace('ONLINE       0','ONLINE       1')),
     'uefi':lambda s:setattr(s,'boot','UEFI'),
-    'gpt':lambda s:s.b['children'].pop(),
+    'gpt':lambda s:s.b['children'].append(copy.deepcopy(s.used['children'][0])),
     'source':lambda s:s.a.update(serial='CHANGED'),
     'other_node':lambda s:setattr(z,'NODE','other'),
 }.items():
@@ -835,6 +865,10 @@ class Installer(unittest.TestCase):
                            TK=root/'tk.js',SYSTEM=root/'system',RUNTIME=root/'runtime',STATE=root/'state')
         env.start()
         self.addCleanup(env.stop)
+        durable=patch.object(i.ledger,'ROOT',root/'records')
+        durable.start()
+        self.addCleanup(durable.stop)
+        i.ledger.initialize()
         i.PM.write_bytes(b'package PVE::API2::Nodes::Nodeinfo;\n1;')
         i.JS.write_bytes(b'/* unmodified vendor bundle */')
         i.TK.write_bytes(b'ZFSDetail')

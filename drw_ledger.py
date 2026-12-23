@@ -1,0 +1,152 @@
+"""One durable journal per operation. Caller serializes transitions with the node lock."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import stat
+import tempfile
+import time
+
+ROOT = Path('/var/lib/disk-replace-wizard')
+VERSION = 1
+TERMINAL = {'COMPLETE', 'CANCELLED'}
+EDGES = {
+    'PREPARED': {'GPT_WRITING','REPLACE_SUBMITTING','CANCELLED'},
+    'GPT_WRITING': {'GPT_VERIFIED'},
+    'GPT_VERIFIED': {'REPLACE_SUBMITTING'},
+    'REPLACE_SUBMITTING': {'RESILVERING','ZFS_VERIFIED'},
+    'RESILVERING': {'ZFS_VERIFIED'},
+    'ZFS_VERIFIED': {'BOOT_PENDING','COMPLETE'},
+    'BOOT_PENDING': {'ESP_FORMATTING'},
+    'ESP_FORMATTING': {'ESP_FORMATTED'},
+    'ESP_FORMATTED': {'BOOT_INITIALIZING'},
+    'BOOT_INITIALIZING': {'BOOT_INITIALIZING','COMPLETE'},
+}
+
+class JournalError(RuntimeError):
+    pass
+
+def require(condition):
+    if not condition:
+        raise JournalError('Operation journal inconsistent or unavailable. Manual review required.')
+
+def validate(path, directory=False):
+    st = path.lstat()
+    require(st.st_uid == os.geteuid() and st.st_mode & 0o077 == 0)
+    require(stat.S_ISDIR(st.st_mode) if directory else stat.S_ISREG(st.st_mode) and st.st_nlink == 1)
+
+def sync_dir(folder):
+    fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+def encode(data):
+    return json.dumps(data, sort_keys=True, separators=(',',':'), allow_nan=False).encode()
+
+def atomic(path, data):
+    tmp = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=path.parent, prefix='.pending-', delete=False) as out:
+            tmp = Path(out.name)
+            out.write(data)
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(tmp, path)
+        sync_dir(path.parent)
+    finally:
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
+
+def initialize():
+    if not ROOT.exists():
+        ROOT.mkdir(mode=0o700)
+        sync_dir(ROOT.parent)
+        atomic(ROOT/'schema', b'1\n')
+    check_root()
+
+def check_root():
+    validate(ROOT, True)
+    validate(ROOT/'schema')
+    require((ROOT/'schema').read_bytes() == b'1\n')
+
+def path_for(operation):
+    require(isinstance(operation,str) and re.fullmatch('[a-f0-9]{32}', operation))
+    return ROOT/(operation+'.json')
+
+def read(operation):
+    check_root()
+    path = path_for(operation)
+    validate(path)
+    try:
+        envelope = json.loads(path.read_bytes())
+        record = envelope['record']
+        require(hashlib.sha256(encode(record)).hexdigest() == envelope['digest'])
+        require(record['id']==operation and record['version']==VERSION)
+        require(record['snapshot']['fixed']['profile'] in ('boot','data'))
+        require(record['snapshot']['fixed']['topology']['pool'])
+        last = None
+        for seq,event in enumerate(record['events'],1):
+            require(event['seq']==seq and (event['phase']=='PREPARED' if not last else
+                    event['phase'] in EDGES.get(last, ())))
+            last=event['phase']
+        require(last and last==record['phase'])
+        return record
+    except (ValueError,TypeError,KeyError,IndexError) as err:
+        raise JournalError('Invalid operation journal') from err
+
+def records():
+    check_root()
+    for path in ROOT.iterdir():
+        if path.name in ('schema','active') or path.name.startswith('.pending-'):
+            continue
+        require(path.suffix=='.json')
+        yield read(path.stem)
+
+def active():
+    pending=[r for r in records() if r['phase'] not in TERMINAL]
+    require(len(pending)<=1)
+    marker=ROOT/'active'
+    if marker.is_symlink() or marker.exists():
+        validate(marker)
+        pinned=read(marker.read_text(encoding='ascii').strip())
+        # Terminal records remain pinned until a subsequent operation starts.
+        if pinned['phase'] not in TERMINAL:
+            require(pending and pending[0]['id']==pinned['id'])
+    if pending and pending[0]['phase']!='PREPARED':
+        require(marker.exists() and pending[0]['id']==pinned['id'])
+    return pending[0] if pending else None
+
+def advance(record, phase, worker=None, **facts):
+    check_root()
+    path=path_for(record['id'])
+    if record['events']:
+        require(read(record['id'])==record and phase in EDGES.get(record['phase'],()))
+    else:
+        require(phase=='PREPARED' and not path.exists() and active() is None)
+    event=dict(seq=len(record['events'])+1,phase=phase,at=int(time.time()),pid=os.getpid(),
+               worker=record.get('worker','') if worker is None else worker)
+    updated=dict(record,worker=event['worker'],phase=phase,events=record['events']+[event],facts=record['facts']|facts)
+    body=encode(updated)
+    atomic(path,encode(dict(record=updated,digest=hashlib.sha256(body).hexdigest())))
+    require(read(updated['id'])==updated)
+    record.update(updated)
+
+def start(snapshot,worker=''):
+    # Do not persist runtime credentials, requests or confirmation proofs.
+    copied=json.loads(encode({k:snapshot[k] for k in ('fixed','sourceInfo','targetInfo','lang','channel') if k in snapshot}))
+    record=dict(id=secrets.token_hex(16),version=VERSION,snapshot=copied,events=[],facts={},worker=worker)
+    advance(record,'PREPARED')
+    atomic(ROOT/'active',(record['id']+'\n').encode())
+    require(active()==record)
+    return record
+
+def lab_enabled(base):
+    marker=base/'lab-writes'
+    if not marker.exists():
+        return False
+    validate(marker)
+    return marker.read_bytes()==b'v0.5.0-beta\n'

@@ -3,11 +3,11 @@
   <h1>Disk Replace Wizard</h1>
   <p>Inspect a failed ZFS member, confirm the replacement disk and follow recovery from the Proxmox VE web interface.</p>
   <a href="https://github.com/BanaipePT/disk-replace-wizard/actions/workflows/build.yml"><img alt="Build and test" src="https://github.com/BanaipePT/disk-replace-wizard/actions/workflows/build.yml/badge.svg?branch=main"></a>
-  <p><a href="https://github.com/BanaipePT/disk-replace-wizard/releases/tag/v0.4.0-beta">Download v0.4.0-beta</a> · <a href="GUIDE.pt-PT.md">Guia em português</a> · <a href="#troubleshooting">Troubleshooting</a> · <a href="LICENSE">0BSD</a></p>
+  <p><a href="https://github.com/BanaipePT/disk-replace-wizard/releases/tag/v0.5.0-beta">Download v0.5.0-beta</a> · <a href="GUIDE.pt-PT.md">Guia em português</a> · <a href="#troubleshooting">Troubleshooting</a> · <a href="LICENSE">0BSD</a></p>
 </div>
 
 > [!WARNING]
-> **Experimental software for disposable lab nodes.** Confirming a replacement can irreversibly erase the destination disk. Verify backups, identify the physical bay and keep an independent management console available. Automated tests use simulated disks and services. Real disk replacement and physical boot remain unverified.
+> **Read-only by default. Experimental software for disposable lab nodes.** Confirming a replacement can irreversibly erase the destination disk. Verify backups, identify the physical bay and keep an independent management console available. Automated tests use simulated disks and services. Real disk replacement and physical boot remain unverified.
 
 ## Try it offline
 
@@ -34,18 +34,18 @@ The package runs on the node. It registers a protected API route, prepares a tem
 
 ### 1. Download and verify
 
-Use a workstation signed into GitHub with access to the private repository. Download the two assets from the [pre-release](https://github.com/BanaipePT/disk-replace-wizard/releases/tag/v0.4.0-beta) or run the following command with GitHub CLI. Transfer both files to an empty directory on the lab node.
+Download the two assets from the [pre-release](https://github.com/BanaipePT/disk-replace-wizard/releases/tag/v0.5.0-beta) or run the following command with GitHub CLI. Transfer both files to an empty directory on the lab node.
 
 ```bash
-gh release download v0.4.0-beta --repo BanaipePT/disk-replace-wizard \
-  --pattern 'disk-replace-wizard_0.4.0-beta_all.deb' --pattern SHA256SUMS
+gh release download v0.5.0-beta --repo BanaipePT/disk-replace-wizard \
+  --pattern 'disk-replace-wizard_0.5.0-beta_all.deb' --pattern SHA256SUMS
 ```
 
 On the node, review the checksum and package information. The checksum detects corruption. The local package is unsigned.
 
 ```bash
 sha256sum -c SHA256SUMS &&
-dpkg-deb --info ./disk-replace-wizard_0.4.0-beta_all.deb
+dpkg-deb --info ./disk-replace-wizard_0.5.0-beta_all.deb
 ```
 
 ### 2. Install and check compatibility
@@ -54,7 +54,7 @@ Finish any pending replacement or boot work first. Remove older editions with th
 
 ```bash
 sha256sum -c SHA256SUMS &&
-apt install ./disk-replace-wizard_0.4.0-beta_all.deb &&
+apt install ./disk-replace-wizard_0.5.0-beta_all.deb &&
 disk-replace-wizard-plugin check
 ```
 
@@ -69,6 +69,12 @@ disk-replace-wizard-plugin status
 
 Open the node directly at `https://<node>:8006`, sign in as `root@pam` and press **Ctrl+F5**. In a cluster, validate each node serving the web interface and each target node separately. The status command checks the configuration and the proxy's view of the bundle. Test the API by opening the wizard before attempting a replacement.
 
+### 4. Lab write policy
+
+Plain `enable` allows inspection, simulation and status. For a **disposable test node only**, an administrator may use `disk-replace-wizard-plugin enable --lab-writes` once per boot. This local policy expires on reboot. Return to inspection with `disk-replace-wizard-plugin read-only`. Mode changes invalidate temporary plans. All disk confirmations remain in the modal.
+
+Existing partitions, partition tables and filesystem signatures block a new replacement, including GPT/UFS. The wizard has no override for reusing such media. The demo includes a separate protected example. Cooperative file locks and repeated kernel availability checks cannot exclude arbitrary third-party writes or hardware removal. Keep other administrators and storage tasks off the test node.
+
 ## Operate
 
 1. Open **Node → Disks → ZFS → Pool details**. Select the failed leaf and choose **Replace disk**. The labels follow the active language.
@@ -76,6 +82,21 @@ Open the node directly at `https://<node>:8006`, sign in as `root@pam` and press
 3. Enter both identifiers and the exact pool/GUID phrase. Verify the planned destination again in the final prompt. The plan lasts ten minutes and the short-lived authorization lasts at most two minutes.
 4. Follow the task and pool state. If the browser disconnects, inspect the task before retrying. Closing the window cannot cancel a submitted operation.
 5. For a supported root mirror, wait for **ONLINE** and zero errors, then open **Status and boot**. Review the new ESP and confirm separately. Boot tools may synchronize other registered ESPs. Check the firmware boot order and test recovery before relying on redundancy.
+
+### Recover a disconnected operation
+
+Open **Status and boot** or run `disk-replace-wizard status rpool` with the affected pool name. Review the operation ID, pool, task UPID when available, last transition time and raw ZFS state. Elapsed time measures the age of a phase. A running process does not prove progress. Refreshing status may record new observations, but never submits a disk write.
+
+| Last known state | Next step |
+| --- | --- |
+| GPT_WRITING or GPT_VERIFIED | Verify partition identities and geometry. A fresh confirmation may submit the replacement only. |
+| REPLACE_SUBMITTING or RESILVERING | Check the task and actual ZFS group. Never issue a second replacement on a timeout. |
+| BOOT_PENDING | Confirm the new ESP only after the new member and all healthy peers are verified. |
+| ESP_FORMATTING, ESP_FORMATTED or BOOT_INITIALIZING | An eligible existing FAT volume offers only `init` with a fresh confirmation. An uncertain or inconsistent result stays blocked. |
+| NEEDS_REVIEW or LEGACY_REVIEW | Preserve all evidence. Resolve the cause with an independent console. Do not edit or remove the journal to unlock the wizard. |
+| COMPLETE | Logical checks passed. Test independent boot on each disk before relying on redundancy. |
+
+Root-only records live under `/var/lib/disk-replace-wizard`. Plans and short-lived proofs live under `/run/disk-replace-wizard`. Preserve the journal across upgrades. The journal includes hardware identifiers and survives package removal. If the root filesystem is lost, the local journal can be lost with it. Export diagnostic evidence securely. Read the [validation scope](docs/VALIDATION.md).
 
 ## Troubleshooting
 
@@ -134,6 +155,8 @@ echo 'Wizard marker found in the proxy view'
 
 ## Disable, upgrade or remove
 
+An unfinished operation or invalid journal blocks normal disable, upgrade and removal. If the UI itself needs emergency recovery, use `disk-replace-wizard-plugin detach-ui` from an independent console when no writer holds the lock. This revokes lab writes and removes only the integration. It preserves the engine and journal.
+
 Complete outstanding tasks and boot work first. Disable the integration before a host upgrade. Repeat the checks against the new version before enabling it again.
 
 ```bash
@@ -149,11 +172,13 @@ On a Debian or Ubuntu development host, use Python 3.10+, Node.js 20+, Bash, Per
 
 ```bash
 bash testar.sh &&
+# Requires gdisk, mtools and dosfstools for regular-file checks
+bash scripts/test-images.sh &&
 bash scripts/package.sh &&
 (cd dist && sha256sum -c SHA256SUMS)
 ```
 
-The [workflow](.github/workflows/build.yml) tests the main branch and pull requests, then builds and inspects the package. The badge tracks the main branch and requires repository access. A push of the exact beta tag to the private, non-fork repository publishes the verified package and checksum as a pre-release. The internal Debian version `0.4.0~beta` sorts before the stable version.
+The [workflow](.github/workflows/build.yml) tests the main branch and pull requests, then builds and inspects the package. The badge tracks the main branch. A push of the exact beta tag to the original public repository publishes the verified package and checksum as a pre-release. The internal Debian version `0.5.0~beta` sorts before the stable version.
 
 ## License and branding
 

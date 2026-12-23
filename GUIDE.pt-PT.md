@@ -1,6 +1,6 @@
 # Disk Replace Wizard • Extensão da Web GUI no servidor
 
-Versão 0.4.0-beta para avaliação em laboratório
+Versão 0.5.0-beta para avaliação em laboratório
 
 O pacote instala o assistente no nó Proxmox VE. A interface é servida pelo pveproxy já existente. Os utilizadores não instalam extensões, scripts ou certificados no navegador. A substituição, as duas autorizações e o acompanhamento do estado ficam na interface. Só a administração do pacote exige acesso root ao nó.
 
@@ -8,7 +8,7 @@ O pacote instala o assistente no nó Proxmox VE. A interface é servida pelo pve
 
 ## 1. Instalação
 
-Guarda o ficheiro `disk-replace-wizard_0.4.0-beta_all.deb` e o manifesto `SHA256SUMS` da mesma versão em `/root`. Podes compilar o pacote com as instruções do README. O pacote é uma compilação local sem assinatura de repositório. Revê os ficheiros e usa uma sessão de manutenção por SSH ou consola de gestão remota, com uma segunda via de recuperação disponível.
+Guarda o ficheiro `disk-replace-wizard_0.5.0-beta_all.deb` e o manifesto `SHA256SUMS` da mesma versão em `/root`. Podes compilar o pacote com as instruções do README. O pacote é uma compilação local sem assinatura de repositório. Revê os ficheiros e usa uma sessão de manutenção por SSH ou consola de gestão remota, com uma segunda via de recuperação disponível.
 
 Se já existir outra edição do assistente, termina todas as operações, incluindo o arranque pendente, e remove a edição anterior com o respetivo desinstalador. Confirma que a interface original funciona antes de continuar. Nunca atives duas edições ao mesmo tempo.
 
@@ -17,7 +17,7 @@ Instala primeiro sem ativar a extensão.
 ```bash
 cd /root
 sha256sum -c SHA256SUMS &&
-apt install ./disk-replace-wizard_0.4.0-beta_all.deb &&
+apt install ./disk-replace-wizard_0.5.0-beta_all.deb &&
 disk-replace-wizard-plugin check
 ```
 
@@ -30,6 +30,8 @@ disk-replace-wizard-plugin enable
 disk-replace-wizard-plugin status
 ```
 
+**Por defeito, a extensão funciona em modo só de leitura.** Permite consultar, simular e acompanhar operações. Apenas num nó de laboratório isolado com discos descartáveis, o administrador pode ativar a escrita com `disk-replace-wizard-plugin enable --lab-writes`. A opção expira quando o nó reinicia. Para voltar ao modo de leitura usa `disk-replace-wizard-plugin read-only`. A mudança de modo invalida os planos temporários. Cada substituição continua a ser confirmada integralmente na interface.
+
 Se faltar o ficheiro temporário da interface, consulta `journalctl -u disk-replace-wizard-render.service -b` antes de continuar.
 
 Acede diretamente ao endereço HTTPS habitual do nó, inicia sessão como root@pam e usa Ctrl+F5. Em cluster instala e ativa o pacote nos nós que servem a interface e nos nós de destino. Valida primeiro a ligação direta a cada nó.
@@ -40,7 +42,7 @@ O instalador testa a configuração dos serviços antes de ativar. Em caso de er
 
 1. Abre **Nó → Discos → ZFS → Detalhes da pool** e seleciona o membro REMOVED, UNAVAIL, FAULTED ou OFFLINE. O botão **Substituir disco…** aparece na barra da árvore ZFS.
 2. Clica nos painéis da **origem** e do **destino** para consultar as informações disponíveis. A origem é o membro em falha. O membro saudável aparece à parte em **Manter intacto**. Não uses o seu número de série em nenhum dos campos. A informação corresponde ao inventário da seleção. Fecha e reabre se houver alterações físicas.
-3. Escolhe o destino e carrega em **Simular**. A lista inclui candidatos sujeitos à validação detalhada. Compara o nó, a pool, o membro, o percurso, a capacidade e o identificador com o inventário físico. As partições existentes do destino poderão perder-se. Uma assinatura vazia não comprova que não existam dados.
+3. Escolhe o destino e carrega em **Simular**. A lista inclui candidatos sujeitos à validação detalhada. Compara o nó, a pool, o membro, o percurso, a capacidade e o identificador com o inventário físico. Partições, tabelas ou assinaturas detetadas bloqueiam uma nova substituição. Uma assinatura vazia não comprova que não existam dados.
 4. Introduz manualmente os dois identificadores completos, respeitando a ordem e as maiúsculas. Transcreve a frase ZFS com a pool e o GUID numérico. Confirma os backups e que o destino está livre de qualquer utilização. O plano dura dez minutos desde a criação.
 5. Clica em **Iniciar substituição**. O servidor repete as verificações e cria uma autorização de utilização única, válida por 120 segundos e limitada pela validade do plano. Revê os identificadores na janela final e confirma ou cancela. Não é pedida autorização na Shell. O botão de cancelar antes do envio evita a execução na interface. Uma autorização ainda não usada expira no servidor. Fechar uma janela não interrompe uma operação já enviada.
 6. Consulta a tarefa do Proxmox. Quando fechares o visualizador, abre-se o estado da pool. Podes voltar a abrir **Estado e arranque** na barra ZFS, mesmo quando o membro antigo já desapareceu. Usa **Atualizar** para acompanhar a reconstrução. Se a ligação cair, consulta as tarefas e o estado antes de repetir qualquer operação.
@@ -101,9 +103,19 @@ A integração é local, experimental e não pertence ao catálogo oficial do Pr
 - A rota POST /nodes/{node}/diskreplacewizard é registada em memória. Usa a autenticação e os controlos de pedidos do Proxmox, exige Sys.Modify e root@pam e verifica o nó. A autorização Web e a confirmação ocorrem na mesma sessão administrativa. Não constituem dois fatores de autenticação. Um administrador que controla a sessão pode utilizar diretamente a API, sujeito às validações do servidor.
 - A extensão aceita apenas as operações explicitamente enumeradas. Não oferece execução livre de comandos. Os planos e registos temporários ficam em /run/disk-replace-wizard, com acesso reservado a root. As ações são registadas no journal. Não basta enviar o pedido de execução sem o plano válido e a autorização correspondente.
 
-**Limites** — apenas uma falha por pool degradada, contadores a zero e sem outras operações detetadas. Suporta mirrors e RAIDZ simples para dados, em nós com raiz ZFS e com destino livre de partições e assinaturas. Para a raiz admite GPT, PMBR e UFS na preparação do destino. Rejeita referências detetadas em VM/CT, montagens, swap, dependências, assinaturas protegidas e outras pools. Não é adequado para SAN, multipath, Ceph ou armazenamento partilhado. Não consegue identificar todos os usos externos, dispositivos atribuídos diretamente por PCI ou alterações concorrentes efetuadas por outras ferramentas. Não usa replace forçado, detach, destroy ou zap-all.
+**Limites** — apenas uma falha por pool degradada, contadores a zero e sem outras operações detetadas. Suporta mirrors e RAIDZ simples para dados, em nós com raiz ZFS e com destino livre de partições e assinaturas. Para a raiz permite inspecionar GPT, PMBR e UFS. A escrita nesse destino fica bloqueada. Rejeita referências detetadas em VM/CT, montagens, swap, dependências, assinaturas protegidas e outras pools. Não é adequado para SAN, multipath, Ceph ou armazenamento partilhado. Não consegue identificar todos os usos externos, dispositivos atribuídos diretamente por PCI ou alterações concorrentes efetuadas por outras ferramentas. Não usa replace forçado, detach, destroy ou zap-all.
 
-Se uma tarefa falhar depois de escrever a GPT, as partições anteriores podem já ter sido perdidas. Se falhar depois de formatar a ESP, é necessária revisão manual. As operações de armazenamento não têm rollback automático. Não reexecutar às cegas.
+### Recuperação após uma interrupção
+
+O registo em `/var/lib/disk-replace-wizard` é reservado a root. Guarda identificadores dos dispositivos e o histórico das fases, separado das autorizações temporárias. É preservado na remoção do pacote. A perda do sistema de ficheiros raiz pode também destruir o registo. O bloqueio cooperativo e a sondagem de acesso exclusivo não impedem todas as escritas externas ou a remoção física.
+
+Abre **Estado e arranque** ou consulta `disk-replace-wizard status rpool`, substituindo `rpool` pelo nome correto. Compara o identificador da tarefa, a fase e o estado de ZFS. O tempo apresentado mede a duração da fase. Uma tarefa ativa pode estar bloqueada. A atualização consulta o armazenamento e regista as observações sem repetir escritas nos discos.
+
+- Em `GPT_WRITING`, o assistente valida a tabela existente. Em `GPT_VERIFIED`, pode pedir nova confirmação apenas para o replace.
+- Em `REPLACE_SUBMITTING` ou `RESILVERING`, verifica a tarefa e os membros da pool. Não repitas a substituição.
+- Depois da formatação, se a ESP puder ser validada, a ação `proxmox-boot-tool init` pede nova confirmação sem voltar a formatar. O assistente verifica o registo do UUID, o sistema de ficheiros e a presença de ficheiros de arranque. Uma ESP inconsistente fica bloqueada.
+- Após reiniciar o nó, uma identificação apenas por porta é insuficiente. Confirma fisicamente qualquer dúvida. Em `NEEDS_REVIEW` ou `LEGACY_REVIEW`, preserva o histórico e usa a consola independente. Não apagues os registos para desbloquear o assistente.
+- `COMPLETE` indica o fim das verificações lógicas. Continua a ser necessário testar o arranque com cada disco separadamente.
 
 ## 6. Desativar, remover e atualizar
 
@@ -113,7 +125,7 @@ Para ocultar a extensão e regressar à vista normal mantendo o pacote instalado
 apt remove disk-replace-wizard
 ```
 
-O efeito é global para o nó. A remoção tenta desativar a integração, reinicia os serviços de gestão quando a extensão estava ativa e remove os ficheiros do pacote. Atualiza o navegador com Ctrl+F5. Não são restauradas cópias antigas do Proxmox. Um ficheiro de configuração que tenha sido modificado por terceiros é preservado e a remoção para para revisão. Um bloqueio em utilização ou uma preparação de arranque pendente também impedem a remoção. A remoção não desfaz operações em discos.
+O efeito é global para o nó. A remoção tenta desativar a integração, reinicia os serviços de gestão quando a extensão estava ativa e remove os ficheiros do pacote. Atualiza o navegador com Ctrl+F5. Não são restauradas cópias antigas do Proxmox. Um ficheiro de configuração que tenha sido modificado por terceiros é preservado e a remoção fica suspensa para revisão. Uma pendência em qualquer pool ou um registo inválido impede a remoção normal. Para recuperar apenas a interface, `disk-replace-wizard-plugin detach-ui` desativa a integração e preserva o motor e o histórico. Este comando recusa avançar enquanto houver um bloqueio de escrita. A remoção não desfaz operações em discos.
 
 Antes de atualizar o Proxmox, termina as operações em curso e desativa a extensão. Depois da atualização repete check, valida em laboratório e ativa novamente. Se a interface falhar após instalar, usa a consola independente para executar disk-replace-wizard-plugin disable e verificar os serviços.
 

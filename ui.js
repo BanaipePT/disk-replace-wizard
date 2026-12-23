@@ -123,16 +123,25 @@
         }
         if (poolOnly) {
             const show=()=>request('status',{pool},r=>{
-                const ready=r.ready===true && r.pending===true && /^[a-f0-9]{48}$/.test(r.proof) &&
-                    /^[a-f0-9]{32}$/.test(r.token) && r.target && r.source && r.source!==r.target &&
-                    ['GRUB '+r.target,'systemd-boot '+r.target].includes(r.phrase);
-                const items=[{xtype:'textareafield',readOnly:true,height:208,value:r.status,
+                const init=r.action==='init', replace=r.action==='replace';
+                const title=replace?t.replace:init?'proxmox-boot-tool init':t.esp;
+                const loader=(init?'INIT ':'')+(r.boot?.includes('systemd-boot')?'systemd-boot ':'GRUB ');
+                const validAction=replace ? /^ZFS [a-zA-Z0-9._-]+ [1-9][0-9]{0,19}$/.test(r.phrase) &&
+                    r.phrase.split(' ')[1]===pool && r.esp?.endsWith('-part3') :
+                    (init || r.action==='format') && r.phrase===loader+r.target && r.esp?.endsWith('-part2');
+                const ready=validAction && !r.readonly && !r.uncertain && !r.running && !r.blocked &&
+                    r.ready===true && r.pending===true && /^[a-f0-9]{48}$/.test(r.proof) &&
+                    /^[a-f0-9]{32}$/.test(r.token) && r.target && r.source && r.source!==r.target;
+                const stamp=value=>Number.isFinite(value)?new Date(value*1000).toLocaleString():'';
+                const state=[r.observedAt?t.refresh+' · '+stamp(r.observedAt):'',r.readonly?t.readonly:'',r.operationPool,r.phase,stamp(r.lastChange),r.operation,
+                    Number.isFinite(r.elapsed)?r.elapsed+' s':'',r.worker,r.running?'ZFS % · '+t.unknown:'',r.uncertain?t.check:'',r.blocked].filter(Boolean);
+                const items=[{xtype:'textareafield',readOnly:true,height:208,value:[...state,r.status].join('\n'),
                     fieldStyle:'font:12px/1.5 monospace;direction:ltr;'}];
-                if(r.pending){
-                    const board=Ext.create('Ext.Component',{html:cards(lang,r.source,'ZFS',r.target,null,[r.keep],r.sourceKind,r.targetKind,true)});
+                if(r.pending && r.source && r.target){
+                    const board=Ext.create('Ext.Component',{html:cards(lang,r.source,'ZFS',r.target,null,[r.keep],r.sourceKind,r.targetKind,!replace)});
                     bindBoard(board,side=>r[side+'Info'],t);
                     items.push(board,{xtype:'component',html:'<b>'+escape(r.boot)+'</b> · <bdi style="overflow-wrap:anywhere">'+escape(r.esp)+'</bdi>'});
-                    if(!ready) items.push({xtype:'component',html:escape(r.blocked||t.busy)});
+                    if(!ready && !r.blocked) items.push({xtype:'component',html:escape(t.busy)});
                 }
                 const buttons=[{text:t.close,handler:()=>dialog.close()},'->',
                     {text:t.refresh,handler:()=>{if(!pending&&!sent){dialog.close();dialog=undefined;show();}}}];
@@ -141,13 +150,13 @@
                         labelAlign:'top',itemId:id,maxLength:245,emptyText:t.type,fieldStyle:'font:15px monospace;direction:ltr;',
                         inputAttrTpl:'autocomplete="off" spellcheck="false" autocapitalize="off"'});
                     const a=field(t.source+' · '+idLabel(t,r.sourceKind),r.source,'bootSource');
-                    const b=field('ESP · '+idLabel(t,r.targetKind),r.target,'bootTarget');
+                    const b=field((replace?t.target:'ESP')+' · '+idLabel(t,r.targetKind),r.target,'bootTarget');
                     const c=field(t.type+' · 120 s',r.phrase,'bootConfirm');
-                    const ack=Ext.create('Ext.form.field.Checkbox',{boxLabel:t.esp+' · '+t.boot});
+                    const ack=Ext.create('Ext.form.field.Checkbox',{boxLabel:replace?t.ack:title+' · '+t.boot});
                     items.push(a,b,c,ack);
                     const valid=()=>!sent && !pending && a.getValue()===r.source && b.getValue()===r.target &&
                         c.getValue()===r.phrase && ack.getValue()===true;
-                    const go=Ext.create('Ext.button.Button',{text:t.esp,disabled:true,handler:()=>{
+                    const go=Ext.create('Ext.button.Button',{text:title,disabled:true,handler:()=>{
                         if(!valid() || !current()) return warn(t.changed);
                         sent=true;go.setDisabled(true);
                         request('boot',{pool,token:r.token,proof:r.proof,source:a.getValue(),target:b.getValue(),
@@ -210,6 +219,11 @@
                     board.update(cards(lang,res.source,inv.origin.via,res.target,res.wwn,res.keep,res.sourceKind,res.targetKind));
                     sim.hide();select.hide();
                     info.setValue(res.summary);
+                    if(res.blocked){
+                        mode.update('<b>'+escape(res.blocked)+'</b>');
+                        info.show();mode.show();dialog.center?.();
+                        return;
+                    }
                     mode.update('<b>'+escape(res.boot)+'</b> &nbsp; · &nbsp; 10 min');
                     from.setFieldLabel(t.source+' · '+idLabel(t,res.sourceKind)+' &nbsp; <bdi dir="ltr" style="font:bold 17px monospace;overflow-wrap:anywhere">'+escape(res.source)+'</bdi>');
                     to.setFieldLabel(t.target+' · '+idLabel(t,res.targetKind)+' &nbsp; <bdi dir="ltr" style="font:bold 17px monospace;overflow-wrap:anywhere">'+escape(res.target)+'</bdi>');
@@ -217,7 +231,7 @@
                     [info,mode,from,to,phrase,ack,apply].forEach(x=>x.show());dialog.center?.();
                 });
             }});
-            const valid=()=>!sent && result && chosen()?.path===result.dest && ack.getValue()===true &&
+            const valid=()=>!sent && result && result.blocked==='' && chosen()?.path===result.dest && ack.getValue()===true &&
                 from.getValue()===result.source && to.getValue()===result.target && phrase.getValue()===result.phrase;
             const apply=Ext.create('Ext.button.Button',{text:t.execute,hidden:true,disabled:true,handler:()=>{
                 if (!valid()) return;
