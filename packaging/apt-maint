@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+# Consume APT's complete v1 filename stream. Never execute package-provided text.
+affected=no
+while IFS= read -r file; do
+    case "${file##*/}" in
+        pve-manager_*.deb|proxmox-widget-toolkit_*.deb) affected=yes ;;
+    esac
+done
+if [ "$affected" = yes ] && [ -x /usr/sbin/disk-replace-wizard-plugin ]; then
+    /usr/sbin/disk-replace-wizard-plugin apt-detach
+fi

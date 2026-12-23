@@ -1,0 +1,3 @@
+// Suspend only for upgrades of PVE web components. The wizard package has its own prerm.
+DPkg::Pre-Install-Pkgs { "if test -x /usr/lib/disk-replace-wizard/apt-maint; then /usr/lib/disk-replace-wizard/apt-maint; else cat >/dev/null; fi"; };
+DPkg::Post-Invoke { "if test -f /run/disk-replace-wizard/apt-detached && test -x /usr/sbin/disk-replace-wizard-plugin; then /usr/sbin/disk-replace-wizard-plugin apt-restore; fi"; };

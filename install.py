@@ -269,17 +269,23 @@ def set_disabled(value):
 def package(action):
     # Old prerm has already detached the integration on 0.6/0.7 migrations.
     # Abort hooks must not interfere with a writer that vetoed maintenance.
-    if action=='package-restore' and not (STATE/'detached').exists():
+    waiting=STATE/('apt-detached' if action.startswith('apt-') else 'detached')
+    if action.endswith('-restore') and not waiting.exists():
+        return
+    if action=='apt-detach' and not any(installed(n) for n in SERVICES):
         return
     with maintenance():
         (STATE/'lab-writes').unlink(missing_ok=True)
         invalidate()
-        waiting=STATE/'detached'
         present=[n for n in SERVICES if installed(n)]
-        if action=='package-detach':
+        if action in ('package-detach','apt-detach'):
             if present:
                 ledger.atomic(waiting,b'1')
             disable()
+            return
+        if action=='package-configure' and (STATE/'apt-detached').exists():
+            # APT may configure the UI toolkit after this package.
+            waiting.unlink(missing_ok=True)
             return
         if disabled():
             disable()
@@ -316,6 +322,9 @@ def export_records():
         require(os.fstat(fd).st_dev!=ledger.ROOT.stat().st_dev and
                 os.path.samestat(os.fstat(fd),EXPORT.stat()),'Export mount changed')
         fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        for old in bound.iterdir():
+            if re.fullmatch(r'[0-9a-f]{32}-[0-9a-f]{64}\.json',old.name):
+                ledger.validate(old)
         for record in ledger.records():
             digest=hashlib.sha256(ledger.encode(record)).hexdigest()
             data=ledger.encode(dict(record=record,digest=digest))
@@ -341,14 +350,14 @@ def export_records():
 def main():
     parser=argparse.ArgumentParser(description='Disk Replace Wizard · server add-on')
     parser.add_argument('action',choices=['check','enable','disable','status','render','init-state','read-only','detach-ui',
-                        'package-configure','package-detach','package-restore','export'])
+                        'package-configure','package-detach','package-restore','apt-detach','apt-restore','export'])
     parser.add_argument('--lab-writes',action='store_true',help='Disposable test node only. Resets on reboot.')
     args=parser.parse_args()
     action=args.action
     require(not args.lab_writes or action=='enable','Use enable --lab-writes')
     require(os.geteuid()==0,'root required')
     os.umask(0o022)
-    if action.startswith('package-'):
+    if action.startswith(('package-','apt-')):
         package(action)
         return
     if action=='export':

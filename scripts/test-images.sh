@@ -33,12 +33,19 @@ def put(name,data):
     temp=base/'content'
     temp.write_bytes(data)
     run('mcopy','-o','-i',esp,str(temp),'::/'+name)
-app=bytearray(512)
+app=bytearray(1024)
 app[:2]=b'MZ'
 app[60]=64
 app[64:70]=b'PE\x00\x00\x64\x86'
 app[88:90]=b'\x0b\x02'
 app[156]=10
+import struct
+struct.pack_into('<H',app,70,1)
+struct.pack_into('<HH',app,84,240,2)
+struct.pack_into('<I',app,104,4096)
+struct.pack_into('<I',app,148,512)
+struct.pack_into('<IIII',app,336,512,4096,512,512)
+struct.pack_into('<I',app,364,0x60000020)
 for name in ('EFI/proxmox/grubx64.efi','EFI/proxmox/shimx64.efi','EFI/systemd/systemd-bootx64.efi'):
     put(name,app)
 for name in ('vmlinuz-test','initrd.img-test'):
@@ -48,6 +55,9 @@ for name in ('vmlinuz-test','initrd.img-test'):
         put(folder+name,data)
 put('grub/grub.cfg',b'menuentry "PVE" {\n linux /vmlinuz-test root=ZFS=lab/ROOT/node\n initrd /initrd.img-test\n}\n')
 put('loader/entries/proxmox-test.conf',b'linux /EFI/proxmox/test/vmlinuz-test\ninitrd /EFI/proxmox/test/initrd.img-test\noptions root=ZFS=lab/ROOT/node\n')
+import shutil
+backend.UUID_DIR=base
+shutil.copyfile(esp,base/'CAFE-0101')
 run('fsck.fat','-n',esp)
 for mode,loader in [('UEFI','systemd-boot'),('UEFI','GRUB'),('BIOS','GRUB')]:
     cfg=dict(mode=mode,loader=loader,secure=mode=='UEFI' and loader=='GRUB',uuid='CAFE-0101',versions={'CAFE-0101':['test']})

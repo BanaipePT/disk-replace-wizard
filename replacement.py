@@ -115,24 +115,35 @@ class NotLaunched(Stop):
 PROC=Path('/proc')
 
 
+def process_identity(folder):
+    fields=(folder/'stat').read_text().rsplit(')',1)[1].split()
+    return int(fields[1]),int(fields[19])  # parent and start time in clock ticks
+
+
 def io_counters(pid):
-    # Include active descendants, including children created by non-leader threads.
-    queue=[pid]
+    # Collect each live process once. Compare samples without summing child totals.
+    queue=[(pid,None)]
     observed={}
     try:
         while queue:
-            current=queue.pop()
+            current,parent=queue.pop()
             if current in observed:
                 continue
             if len(observed)>=256:
                 return None
             folder=PROC/str(current)
+            owner,started=process_identity(folder)
+            if parent is not None and owner!=parent:
+                return None
             fields=dict(line.split(': ',1) for line in (folder/'io').read_text().splitlines())
-            observed[current]=tuple(int(fields[k]) for k in ('read_bytes','write_bytes','rchar','wchar'))
+            values=tuple(int(fields[k]) for k in ('read_bytes','write_bytes','rchar','wchar'))
             for thread in (folder/'task').iterdir():
-                queue.extend(map(int,(thread/'children').read_text().split()))
+                queue.extend((int(k),current) for k in (thread/'children').read_text().split())
+            if (owner,started)!=process_identity(folder):
+                return None
+            observed[current]=(started,*values)
         return observed
-    except (OSError,ValueError,KeyError):
+    except (OSError,ValueError,KeyError,IndexError):
         return None
 
 
@@ -218,7 +229,8 @@ def run(*args,write=False,watch=None):
         try:
             proc=subprocess.Popen(args,stdout=subprocess.PIPE,stderr=subprocess.PIPE,pass_fds=tuple(HELD),**opts)
         except OSError as exc:
-            if exc.errno in (errno.ENOENT,errno.EACCES,errno.ENOEXEC,errno.EAGAIN,errno.ENOMEM,errno.E2BIG):
+            if exc.errno in (errno.ENOENT,errno.EACCES,errno.ENOEXEC,errno.EAGAIN,errno.ENOMEM,errno.E2BIG,
+                             errno.EMFILE,errno.ENFILE):
                 raise NotLaunched(f'{args[0]} não iniciou (errno {exc.errno}).') from exc
             raise
         record=watch[2] if len(watch)>2 else None
@@ -582,6 +594,7 @@ def firmware():
 
 ESP_REGISTRY=Path('/etc/kernel/proxmox-boot-uuids')
 BOOT_DIR=Path('/boot')
+UUID_DIR=Path('/dev/disk/by-uuid')
 
 
 def esp_registry(entries):
@@ -1329,16 +1342,37 @@ def verify_binary(esp,path):
         st=os.fstat(reference.fileno())
         check(stat.S_ISREG(st.st_mode) and 0<st.st_size<=1024**3,'Kernel ou initrd inválido.')
         fat_read(esp,path,st.st_size,reference)
-        check(os.fstat(reference.fileno()).st_mtime_ns==st.st_mtime_ns,'Ficheiro de arranque alterado.')
+        after=os.fstat(reference.fileno())
+        check((st.st_size,st.st_ctime_ns,st.st_mtime_ns)==(after.st_size,after.st_ctime_ns,after.st_mtime_ns)
+              and os.path.samestat((BOOT_DIR/Path(path).name).stat(),after),'Ficheiro de arranque alterado.')
 
 
-def verify_efi(esp,name):
+def verify_efi(esp,name,peer):
     data=fat_read(esp,name,32*1024**2)
     offset=int.from_bytes(data[60:64],'little')
     check(data.startswith(b'MZ') and offset>=64 and offset+96<=len(data)
           and data[offset:offset+6]==b'PE\x00\x00\x64\x86'
           and data[offset+24:offset+26]==b'\x0b\x02'
           and data[offset+92:offset+94]==b'\x0a\x00','Aplicação EFI x86-64 inválida.')
+    def number(pos,width=4):
+        return int.from_bytes(data[pos:pos+width],'little')
+    count=number(offset+6,2)
+    optional=number(offset+20,2)
+    table=offset+24+optional
+    headers=number(offset+84)
+    entry=number(offset+40)
+    check(1<=count<=96 and optional>=112 and number(offset+22,2)&2
+          and table+count*40<=headers<=len(data),'Tabela PE/COFF inválida.')
+    executable=False
+    for pos in range(table,table+40*count,40):
+        virtual,rva,size,start=(number(pos+i) for i in (8,12,16,20))
+        if not size:
+            continue
+        check(headers<=start and start+size<=len(data),'Secção EFI truncada.')
+        if number(pos+36)&0x20000000 and rva<=entry<rva+min(virtual,size):
+            executable=True
+    check(executable,'Entrada EFI inválida.')
+    check(data==fat_read(peer,name,32*1024**2),'Aplicação EFI divergente da ESP saudável.')
 
 
 def boot_pair(config,kernel,initrd,grub,root):
@@ -1369,9 +1403,11 @@ def verify_files(esp,f):
     check(root==f['root_dataset'] and root.startswith(f['topology']['pool']+'/ROOT/'),'Raiz ZFS divergente.')
     if cfg['mode']=='UEFI':
         app='/EFI/proxmox/grubx64.efi' if grub else '/EFI/systemd/systemd-bootx64.efi'
-        verify_efi(esp,required(app))
+        peer=str(UUID_DIR/valid(r'[A-F0-9]{4}-[A-F0-9]{4}',cfg['uuid'].upper()))
+        check(os.path.realpath(peer)!=os.path.realpath(esp),'ESP de referência duplicada.')
+        verify_efi(esp,required(app),peer)
         if cfg['secure']:
-            verify_efi(esp,required('/EFI/proxmox/shimx64.efi'))
+            verify_efi(esp,required('/EFI/proxmox/shimx64.efi'),peer)
     for version in cfg['versions'][cfg['uuid'].upper()]:
         base='/' if grub else '/EFI/proxmox/'+version+'/'
         kernel=required(base+'vmlinuz-'+version)

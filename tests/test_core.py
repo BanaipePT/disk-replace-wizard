@@ -90,15 +90,25 @@ class Wizard(unittest.TestCase):
             for name in ('vmlinuz-test','initrd.img-test'):
                 self.files[base+name]=name.encode()
                 (Path(durable.name)/name).write_bytes(name.encode())
-        app=bytearray(512)
+        app=bytearray(1024)
         app[:2]=b'MZ'
         app[60]=64
         app[64:70]=b'PE\x00\x00\x64\x86'
         app[88:90]=b'\x0b\x02'
         app[156]=10
+        import struct
+        struct.pack_into('<H',app,70,1)
+        struct.pack_into('<HH',app,84,240,2)
+        struct.pack_into('<I',app,104,4096)
+        struct.pack_into('<I',app,148,512)
+        struct.pack_into('<IIII',app,336,512,4096,512,512)
+        struct.pack_into('<I',app,364,0x60000020)
         for path in ('/EFI/proxmox/grubx64.efi','/EFI/proxmox/shimx64.efi','/EFI/systemd/systemd-bootx64.efi'):
             self.files[path]=bytes(app)
+        self.peer_files=self.files.copy()
         def fat_read(esp,name,limit,reference=None):
+            if esp=='/dev/disk/by-uuid/CAFE-0101':
+                return self.peer_files[name]
             assert esp==B+'-part2'
             data=self.files[name]
             z.check(0<len(data)<=limit and (reference is None or data==reference.read()),'ESP divergente')

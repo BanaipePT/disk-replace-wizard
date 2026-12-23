@@ -16,7 +16,7 @@ dpkg-deb --raw-extract "$tmp/$file" "$tmp/root"
 (
     cd "$tmp/root"
     md5sum -c DEBIAN/md5sums
-    for script in DEBIAN/{prerm,postinst,postrm} usr/sbin/*; do sh -n "$script"; done
+    for script in DEBIAN/{prerm,postinst,postrm} usr/sbin/* usr/lib/disk-replace-wizard/apt-maint; do sh -n "$script"; done
     test -x usr/sbin/disk-replace-wizard-plugin
     test -f usr/lib/disk-replace-wizard/drw_ledger.py
     test -f usr/lib/systemd/system/disk-replace-wizard-render.service

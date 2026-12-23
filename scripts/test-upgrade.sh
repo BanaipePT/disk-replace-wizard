@@ -5,7 +5,7 @@ if [[ ${1:-} != --inside ]]; then
     [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]
     docker run --rm --network none --security-opt=no-new-privileges \
       -v "$PWD/_site/apt:/repo:ro" -v "$PWD/scripts/test-upgrade.sh:/fixture:ro" \
-      python:3.11-slim-bookworm bash /fixture --inside
+      python:3.11-slim-bookworm@sha256:239247b4474bd06f64928957080b8b3f0e6b889288c1d1c9cbe77ad489628254 bash /fixture --inside
     exit
 fi
 [[ -f /.dockerenv && -f /repo/dists/beta/InRelease && $0 == /fixture ]]
@@ -56,7 +56,10 @@ elif action=='restart' and opts[0]=='pveproxy.service':
     if pid.exists():
         os.kill(int(pid.read_text()),15)
         pid.unlink()
-    if Path('/etc/systemd/system/pveproxy.service.d/85-disk-replace-wizard.conf').exists():
+    enabled=Path('/etc/systemd/system/pveproxy.service.d/85-disk-replace-wizard.conf').exists()
+    with open('/tmp/restarts','a') as log:
+        print('wizard' if enabled else 'vendor',file=log)
+    if enabled:
         subprocess.run(['/usr/sbin/disk-replace-wizard-plugin','render'],check=True)
         dst=Path('/run/proxy/usr/share/pve-manager/js')
         dst.mkdir(parents=True,exist_ok=True)
@@ -92,9 +95,30 @@ touch /run/disk-replace-wizard/test.boot
 if apt-get -y upgrade; then echo 'Pending operation did not veto upgrade'; exit 1; fi
 version 0.7.0~beta
 rm /run/disk-replace-wizard/test.boot
+: > /tmp/restarts
 # No plugin commands between the legacy package and apt-get upgrade.
 apt-get -y upgrade
 version 0.8.0~beta
+test "$(cat /tmp/restarts)" = $'vendor\nwizard'
+active
+# A toolkit-only transaction must restore the overlay without running wizard postinst.
+mkdir -p /tmp/toolkit/DEBIAN
+cat >/tmp/toolkit/DEBIAN/control <<'EOF'
+Package: proxmox-widget-toolkit
+Version: 1
+Architecture: all
+Maintainer: Test <test@example.invalid>
+Description: Mock toolkit
+EOF
+cat >/tmp/toolkit/DEBIAN/preinst <<'EOF'
+#!/bin/sh
+test ! -e /etc/systemd/system/pveproxy.service.d/85-disk-replace-wizard.conf
+EOF
+chmod 755 /tmp/toolkit/DEBIAN/preinst
+dpkg-deb --build /tmp/toolkit /tmp/proxmox-widget-toolkit_1_all.deb
+: > /tmp/restarts
+apt-get -y install /tmp/proxmox-widget-toolkit_1_all.deb
+test "$(cat /tmp/restarts)" = $'vendor\nwizard'
 active
 "$ctl" disable
 apt-get -y --reinstall install "$pkg"
@@ -104,7 +128,15 @@ apt-get -y --reinstall install "$pkg"
 active
 apt-get -y remove "$pkg"
 test -f /var/lib/disk-replace-wizard/schema
+test ! -e /etc/apt/apt.conf.d/85disk-replace-wizard
 test ! -f /etc/systemd/system/pveproxy.service.d/85-disk-replace-wizard.conf
 apt-get -y install "$pkg"
 active
+apt-get -y remove "$pkg"
+touch /etc/disk-replace-wizard.disabled
+apt-get -y install "$pkg=0.6.0~beta"
+apt-get -y upgrade
+version 0.8.0~beta
+"$ctl" status |grep 'Wizard · disabled'
+sha256sum -c /tmp/original
 echo 'Signed APT upgrade, pending veto, disabled state, read-only reset, removal and fresh activation passed'

@@ -204,6 +204,7 @@ class Audit(unittest.TestCase):
                 t.mkdir(parents=True)
                 (t/'children').write_text(kids)
                 (d/'io').write_text('read_bytes: 0\nwrite_bytes: 0\nrchar: 0\nwchar: 1')
+            (Path(tmp)/'11/stat').write_text('11 (child) S 10 '+'0 '*17+'256')
             (Path(tmp)/'10/stat').write_text('10 (worker task) S '+'0 '*18+'255')
             self.assertEqual(z.worker_state('UPID:lab-01:A:FF:x'),'RUNNING')
             self.assertEqual(z.worker_state('UPID:lab-01:A:FE:x'),'UNKNOWN')

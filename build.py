@@ -62,6 +62,8 @@ if [ -d /run/systemd/system ]; then systemctl daemon-reload; fi
         for suffix in ('timer','service'):
             unit='disk-replace-wizard-export.'+suffix
             write('usr/lib/systemd/system/'+unit,(HERE/unit).read_bytes())
+        write('usr/lib/disk-replace-wizard/apt-maint',(HERE/'packaging/apt-maint').read_bytes(),0o755)
+        write('etc/apt/apt.conf.d/85disk-replace-wizard',(HERE/'packaging/85disk-replace-wizard').read_bytes())
         for cmd,file in [('disk-replace-wizard-plugin','install.py'),('disk-replace-wizard','replacement.py')]:
             write('usr/sbin/'+cmd,'#!/bin/sh\nexec /usr/bin/python3 -I /usr/lib/disk-replace-wizard/'+file+' "$@"\n',0o755)
         # Keep remote badges out of the installed README.
@@ -76,7 +78,7 @@ See GUIDE.pt-PT.md for signed APT setup and installation instructions.
         for doc in ('GUIDE.pt-PT.md','SECURITY.md','LICENSE','BRANDING.md','RELEASE.md','docs/VALIDATION.md','docs/logo.svg'):
             write('usr/share/doc/disk-replace-wizard/'+doc,(HERE/doc).read_bytes())
         write('DEBIAN/md5sums',''.join(hashlib.md5(p.read_bytes()).hexdigest()+'  '+str(p.relative_to(base))+'\n'
-                                        for p in sorted((base/'usr').rglob('*')) if p.is_file()))
+                                        for p in sorted(base.rglob('*')) if p.is_file() and 'DEBIAN' not in p.parts))
         for directory in base.rglob("*"):
             if directory.is_dir(): directory.chmod(0o755)
         base.chmod(0o755)
