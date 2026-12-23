@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="136" height="136" viewBox="0 0 136 136" fill="none" role="img" aria-labelledby="name">
+  <title id="name">Disk Replace Wizard</title>
+  <rect x="4" y="4" width="128" height="128" rx="33" fill="#10233a" stroke="#284461" stroke-width="2"/>
+  <g stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+    <g stroke="#78e4cc">
+      <path d="M25 51a46 46 0 0 1 77-14l5 6m-20 1 20-1-2-20"/>
+      <path d="M111 85a46 46 0 0 1-77 14l-5-6m20-1-20 1 2 20"/>
+    </g>
+    <rect x="38" y="47" width="60" height="42" rx="9" stroke="#f3f8ff" stroke-width="6"/>
+    <path d="M39 69h58" stroke="#f3f8ff" stroke-width="5"/>
+    <path d="M49 58h12m-12 21h12" stroke="#a2c6ec" stroke-width="4"/>
+  </g>
+  <circle cx="85" cy="58" r="3.5" fill="#ffb365"/>
+  <circle cx="85" cy="79" r="3.5" fill="#78e4cc"/>
+</svg>

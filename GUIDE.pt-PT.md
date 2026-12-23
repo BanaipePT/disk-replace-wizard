@@ -1,0 +1,181 @@
+# Disk Replace Wizard • Extensão da Web GUI no servidor
+
+Versão 0.4.0-beta para avaliação em laboratório
+
+O pacote instala o assistente no nó Proxmox VE. A interface é servida pelo pveproxy já existente. Os utilizadores não instalam extensões, scripts ou certificados no navegador. A substituição, as duas autorizações e o acompanhamento do estado ficam na interface. Só a administração do pacote exige acesso root ao nó.
+
+**Estado da validação** — testes de lógica e de integração simulada. A extensão é de terceiros e depende de detalhes internos do Proxmox. A versão não foi executada num hipervisor Proxmox real. Ainda faltam a validação visual no navegador, o ensaio em armazenamento descartável e o teste de arranque físico. Usa primeiro um laboratório da mesma versão do nó.
+
+## 1. Instalação
+
+Guarda o ficheiro `disk-replace-wizard_0.4.0-beta_all.deb` e o manifesto `SHA256SUMS` da mesma versão em `/root`. Podes compilar o pacote com as instruções do README. O pacote é uma compilação local sem assinatura de repositório. Revê os ficheiros e usa uma sessão de manutenção por SSH ou consola de gestão remota, com uma segunda via de recuperação disponível.
+
+Se já existir outra edição do assistente, termina todas as operações, incluindo o arranque pendente, e remove a edição anterior com o respetivo desinstalador. Confirma que a interface original funciona antes de continuar. Nunca atives duas edições ao mesmo tempo.
+
+Instala primeiro sem ativar a extensão.
+
+```bash
+cd /root
+sha256sum -c SHA256SUMS &&
+apt install ./disk-replace-wizard_0.4.0-beta_all.deb &&
+disk-replace-wizard-plugin check
+```
+
+O comando check verifica a estrutura da instalação, ficheiros, ferramentas, acesso à classe de API, registo da rota numa invocação isolada do pvesh e comandos de arranque reconhecidos. Só avança se terminar com sucesso. Um ensaio opcional sem escrever nas partições está disponível com `disk-replace-wizard --lang pt-PT preview`.
+
+**Ativação em janela de manutenção** — o comando seguinte reinicia pvedaemon e pveproxy. Pode interromper operações de gestão, ligações Web e consolas. Não iniciar durante backups, migrações, atualizações ou operações de discos.
+
+```bash
+disk-replace-wizard-plugin enable
+disk-replace-wizard-plugin status
+```
+
+Se faltar o ficheiro temporário da interface, consulta `journalctl -u disk-replace-wizard-render.service -b` antes de continuar.
+
+Acede diretamente ao endereço HTTPS habitual do nó, inicia sessão como root@pam e usa Ctrl+F5. Em cluster instala e ativa o pacote nos nós que servem a interface e nos nós de destino. Valida primeiro a ligação direta a cada nó.
+
+O instalador testa a configuração dos serviços antes de ativar. Em caso de erro no arranque ou na verificação da vista do pveproxy, tenta retirar as configurações adicionadas e reiniciar os serviços originais. Isto não garante a recuperação de uma falha externa. Verifica sempre o acesso após a operação.
+
+## 2. Como utilizar a janela modal
+
+1. Abre **Nó → Discos → ZFS → Detalhes da pool** e seleciona o membro REMOVED, UNAVAIL, FAULTED ou OFFLINE. O botão **Substituir disco…** aparece na barra da árvore ZFS.
+2. Clica nos painéis da **origem** e do **destino** para consultar as informações disponíveis. A origem é o membro em falha. O membro saudável aparece à parte em **Manter intacto**. Não uses o seu número de série em nenhum dos campos. A informação corresponde ao inventário da seleção. Fecha e reabre se houver alterações físicas.
+3. Escolhe o destino e carrega em **Simular**. A lista inclui candidatos sujeitos à validação detalhada. Compara o nó, a pool, o membro, o percurso, a capacidade e o identificador com o inventário físico. As partições existentes do destino poderão perder-se. Uma assinatura vazia não comprova que não existam dados.
+4. Introduz manualmente os dois identificadores completos, respeitando a ordem e as maiúsculas. Transcreve a frase ZFS com a pool e o GUID numérico. Confirma os backups e que o destino está livre de qualquer utilização. O plano dura dez minutos desde a criação.
+5. Clica em **Iniciar substituição**. O servidor repete as verificações e cria uma autorização de utilização única, válida por 120 segundos e limitada pela validade do plano. Revê os identificadores na janela final e confirma ou cancela. Não é pedida autorização na Shell. O botão de cancelar antes do envio evita a execução na interface. Uma autorização ainda não usada expira no servidor. Fechar uma janela não interrompe uma operação já enviada.
+6. Consulta a tarefa do Proxmox. Quando fechares o visualizador, abre-se o estado da pool. Podes voltar a abrir **Estado e arranque** na barra ZFS, mesmo quando o membro antigo já desapareceu. Usa **Atualizar** para acompanhar a reconstrução. Se a ligação cair, consulta as tarefas e o estado antes de repetir qualquer operação.
+7. Numa pool de dados confirma os membros esperados, ONLINE e zero erros. Para a pool do sistema completa também o passo de arranque, descrito abaixo.
+
+O idioma é obtido a partir de PVELangCookie, depois Proxmox.defaultLang, língua da página e, em último caso, inglês. O catálogo contém 37 variantes. O suporte por idioma depende também da versão do Proxmox. O estado ZFS, identificadores, termos técnicos, utilitários externos e alguns diagnósticos mantêm o texto original. As traduções não foram revistas por falantes nativos de todos os idiomas. O aspeto usa os componentes da interface ativa. A demonstração local inclui simulação independente dos temas claro e escuro.
+
+## 3. Identificação dos discos
+
+| Situação | Confirmação |
+|---|---|
+| Número de série disponível | Transcrever a série completa |
+| Membro removido com by-id ATA verificável pelo modelo de um par saudável | Série inferida do by-id guardado. A ficha indica ZFS by-id |
+| Membro indisponível sem série recuperável | GUID numérico do membro, confirmado com zpool status -g |
+| Disco presente sem série e com WWN | WWN completo |
+| Destino sem série e sem WWN | Referência persistente elegível ou porta by-path completa, com controlo da associação ao disco e diskseq |
+| Identificação ambígua, duplicada ou apenas /dev/sdX | Operação bloqueada |
+
+A porta by-path identifica a ligação física. Não identifica permanentemente o SSD. Confirma a baía e a cablagem no local. Não mexas em discos, controladoras ou atribuições de VMs durante a operação. O assistente volta a verificar a identidade, o identificador da ligação, o nó, o arranque atual, os GUIDs, o modelo, a geometria e a topologia. Uma troca física entre uma verificação e a abertura de um dispositivo por outra ferramenta continua a ser possível.
+
+A ficha apresenta, quando disponíveis, modelo, fabricante, revisão, identificador, WWN, tamanho, setores, ligação, endereços, aliases, partições e sistemas de ficheiros. Um disco retirado pode ter apenas os dados registados no ZFS. O assistente não monta as partições nem recupera ficheiros. Na janela de arranque a origem é histórica e o destino passa a ser o novo membro.
+
+### Exemplo fictício da demonstração
+
+| Função | Referência |
+|---|---|
+| Pool | lab-01 / rpool |
+| Origem a substituir | DEMOOLD0001 · REMOVED |
+| Destino proposto | Demo SSD B · DEMONEW0003 · WWN 0x5000000000000003 |
+| Membro saudável a manter | DEMOGOOD002 · WWN 0x5000000000000002 |
+| Perfil de exemplo | Legacy BIOS e GRUB · ESP CAFE-0101 |
+
+O ficheiro demo.html é local e não envia pedidos ao servidor. Abre a modal automaticamente. Os seletores de idioma, tema, tipo de arranque e presença de série são exclusivos da demonstração. Todos os dados do exemplo são fictícios. No servidor os identificadores são obtidos do próprio nó.
+
+## 4. Deteção automática e arranque
+
+O firmware e o gestor de arranque são determinados separadamente. A extensão cruza /sys/firmware/efi com proxmox-boot-tool status, compara o UUID da ESP saudável e verifica Secure Boot em UEFI. Não permite escolher um gestor arbitrário na API.
+
+| Firmware | Configuração da ESP saudável | Inicialização prevista |
+|---|---|---|
+| BIOS Legacy | grub | proxmox-boot-tool init ESP grub |
+| UEFI | grub | proxmox-boot-tool init ESP grub |
+| UEFI, Secure Boot desligado | uefi | proxmox-boot-tool init ESP, para systemd-boot |
+
+Os estados incompatíveis, variáveis UEFI inacessíveis, ESP ambígua, combinações mistas e GRUB antigo sem gestão por proxmox-boot-tool ficam bloqueados. O perfil exige raiz ZFS com /ROOT/ e mirror de dois discos com tabela GPT de três partições, BIOS, ESP e ZFS. O disco saudável é lido para exportar a GPT. A nova tabela usa GUIDs diferentes.
+
+Em **Estado e arranque**, só depois de o mirror estar ONLINE, sem erros, com o membro correto e a ESP validada, é oferecida a ação **Formatar a nova ESP**. Revê a partição 2, transcreve novamente os identificadores de origem e destino e a frase GRUB ou systemd-boot com o identificador do destino. Marca a confirmação e executa. Cada atualização elegível cria uma autorização para a ESP que expira em 120 segundos. O backend repete as verificações antes da escrita e valida o registo do novo UUID no final.
+
+A formatação explícita atua sobre a ESP do destino. O proxmox-boot-tool init também pode sincronizar as restantes ESP registadas e alterar o arranque UEFI. O ZFS escreve metadados normais nos restantes membros. Não há limpeza global automática de UUIDs antigos. Não reinicies o servidor antes de terminar e verificar a tarefa de arranque. Confirma a ordem do firmware e testa o arranque redundante em manutenção, com recuperação disponível. Não existe garantia de arranque físico baseada apenas no estado do software.
+
+## 5. Como funciona a extensão no servidor
+
+A integração é local, experimental e não pertence ao catálogo oficial do Proxmox. Não abre outra porta, não requer extensão no navegador, não injeta uma extensão através da conta de utilizador e não substitui arquivos do fornecedor no disco.
+
+- O .deb instala o código em /usr/lib/disk-replace-wizard, os comandos disk-replace-wizard e disk-replace-wizard-plugin em /usr/sbin, documentação e uma unidade auxiliar disk-replace-wizard-render.service.
+- A ativação acrescenta apenas os ficheiros 85-disk-replace-wizard.conf nas pastas /etc/systemd/system/pvedaemon.service.d e /etc/systemd/system/pveproxy.service.d. Os comandos ExecStart dos serviços passam a carregar um módulo Perl adicional. Mantém-se o modo de taint do serviço original. Não se alteram os scripts nem as unidades de origem. Configurações de arranque não reconhecidas bloqueiam a ativação.
+- Uma unidade de preparação lê o bundle atual e gera uma cópia temporária com o assistente em /run/disk-replace-wizard-ui. O systemd apresenta essa cópia através de BindReadOnlyPaths apenas no espaço de montagem do pveproxy. A Web GUI original no disco permanece intacta. O pvedaemon não recebe um espaço de montagem privado. Nodes.pm, index.html.tpl e pvemanagerlib.js não são escritos pelo instalador.
+- A rota POST /nodes/{node}/diskreplacewizard é registada em memória. Usa a autenticação e os controlos de pedidos do Proxmox, exige Sys.Modify e root@pam e verifica o nó. A autorização Web e a confirmação ocorrem na mesma sessão administrativa. Não constituem dois fatores de autenticação. Um administrador que controla a sessão pode utilizar diretamente a API, sujeito às validações do servidor.
+- A extensão aceita apenas as operações explicitamente enumeradas. Não oferece execução livre de comandos. Os planos e registos temporários ficam em /run/disk-replace-wizard, com acesso reservado a root. As ações são registadas no journal. Não basta enviar o pedido de execução sem o plano válido e a autorização correspondente.
+
+**Limites** — apenas uma falha por pool degradada, contadores a zero e sem outras operações detetadas. Suporta mirrors e RAIDZ simples para dados, em nós com raiz ZFS e com destino livre de partições e assinaturas. Para a raiz admite GPT, PMBR e UFS na preparação do destino. Rejeita referências detetadas em VM/CT, montagens, swap, dependências, assinaturas protegidas e outras pools. Não é adequado para SAN, multipath, Ceph ou armazenamento partilhado. Não consegue identificar todos os usos externos, dispositivos atribuídos diretamente por PCI ou alterações concorrentes efetuadas por outras ferramentas. Não usa replace forçado, detach, destroy ou zap-all.
+
+Se uma tarefa falhar depois de escrever a GPT, as partições anteriores podem já ter sido perdidas. Se falhar depois de formatar a ESP, é necessária revisão manual. As operações de armazenamento não têm rollback automático. Não reexecutar às cegas.
+
+## 6. Desativar, remover e atualizar
+
+Para ocultar a extensão e regressar à vista normal mantendo o pacote instalado, executa `disk-replace-wizard-plugin disable`. Para remover o pacote diretamente, executa o comando abaixo.
+
+```bash
+apt remove disk-replace-wizard
+```
+
+O efeito é global para o nó. A remoção tenta desativar a integração, reinicia os serviços de gestão quando a extensão estava ativa e remove os ficheiros do pacote. Atualiza o navegador com Ctrl+F5. Não são restauradas cópias antigas do Proxmox. Um ficheiro de configuração que tenha sido modificado por terceiros é preservado e a remoção para para revisão. Um bloqueio em utilização ou uma preparação de arranque pendente também impedem a remoção. A remoção não desfaz operações em discos.
+
+Antes de atualizar o Proxmox, termina as operações em curso e desativa a extensão. Depois da atualização repete check, valida em laboratório e ativa novamente. Se a interface falhar após instalar, usa a consola independente para executar disk-replace-wizard-plugin disable e verificar os serviços.
+
+```bash
+systemctl is-active pvedaemon pveproxy
+journalctl -u disk-replace-wizard-render -u pveproxy -u pvedaemon -n 100
+journalctl -g disk-replace-wizard
+```
+
+## 7. Validação e testes
+
+Os testes usam uma pool fictícia e ferramentas de armazenamento simuladas. Para os executar usa `bash testar.sh` num computador com Python, Node.js 20 ou superior e Perl. Para reconstruir o instalador executa `bash scripts/package.sh` num sistema Debian com dpkg-deb.
+
+Antes de usar em produção, valida em máquinas Proxmox descartáveis com a versão e configuração desejadas.
+
+1. Regista pveversion -v e o estado e hashes dos ficheiros originais. Usa uma pool redundante e dois discos candidatos descartáveis. Regista os hashes dos discos inativos de controlo.
+2. Instala o pacote, testa a ativação, abre a interface com o idioma e o tema pretendidos. Verifica a modal, ambas as fichas e a autorização por root@pam. Testa também utilizadores sem privilégios.
+3. Confirma que a simulação não altera os discos. Troca a seleção, reconecta um candidato e confirma a recusa de identificadores ou autorizações antigos.
+4. Testa o destino correto, a reconstrução e os hashes dos discos de controlo não escolhidos. Testa cada perfil de firmware num ambiente próprio e confirma o arranque com cada disco separadamente.
+5. Remove o pacote e confirma os hashes originais, o estado das VMs, os serviços, o armazenamento e o acesso à interface. Testa o procedimento de recuperação antes de o usar num nó real.
+
+## Referências
+
+- [Guia de administração do Proxmox VE](https://pve.proxmox.com/pve-docs/pve-admin-guide.pdf)
+- [OpenZFS zpool status](https://openzfs.github.io/openzfs-docs/man/v2.2/8/zpool-status.8.html) e [zpool replace](https://openzfs.github.io/openzfs-docs/man/v2.3/8/zpool-replace.8.html)
+- [Isolamento de montagens pelo systemd](https://man7.org/linux/man-pages/man5/systemd.exec.5.html)
+- [Discussão sobre extensões da Web GUI](https://forum.proxmox.com/threads/supported-way-to-extend-the-pve-web-ui-for-a-third-party-package.185017/)
+
+## 8. Diagnóstico da interface
+
+Recolhe primeiro o estado pelo SSH ou pela consola de gestão fora do navegador. Remove identificadores reais antes de partilhares resultados.
+
+```bash
+pveversion -v
+disk-replace-wizard-plugin check
+disk-replace-wizard-plugin status
+systemctl is-active pvedaemon pveproxy
+systemctl status disk-replace-wizard-render.service --no-pager -l
+journalctl -b -u disk-replace-wizard-render -u pveproxy -u pvedaemon -n 100 --no-pager
+systemctl cat pveproxy
+ls -lah /run/disk-replace-wizard-ui/
+ls -lah /usr/share/pve-manager/js/pvemanagerlib.js*
+```
+
+O serviço de geração termina depois de preparar o ficheiro. Pode aparecer inativo após uma execução bem-sucedida. Consulta o resultado, os registos e a presença do ficheiro em conjunto.
+
+### Falta o ficheiro temporário da interface
+
+Analisa os registos. Sem operações pendentes e numa janela de manutenção, executa o bloco seguinte. A execução para assim que um comando falhar. O reinício do proxy pode desligar as consolas Web.
+
+```bash
+systemctl daemon-reload &&
+systemctl restart disk-replace-wizard-render.service &&
+test -s /run/disk-replace-wizard-ui/pvemanagerlib.js &&
+systemctl restart pveproxy &&
+disk-replace-wizard-plugin status
+```
+
+Se persistir, verifica o erro no diário antes de repetir. Mantém intacto o JavaScript instalado pelo fornecedor.
+
+### O estado indica sucesso mas o botão não aparece
+
+Acede diretamente ao endereço do nó, atualiza com Ctrl+F5 ou usa uma janela privada. Abre os detalhes da pool e espera dois segundos. Na consola do navegador, `window.diskReplaceWizardInstalled` deve indicar `true` quando o script tiver iniciado. Se faltar a barra, recolhe a primeira mensagem de erro e a versão do gestor.
+
+Se a interface estiver indisponível e não houver operação ou arranque pendente, executa `disk-replace-wizard-plugin disable` numa sessão independente. Confirma os serviços com `systemctl is-active pveproxy pvedaemon`. Uma falha após escrita num disco exige revisão manual antes de qualquer nova tentativa.

@@ -1,0 +1,275 @@
+#!/usr/bin/python3 -I
+"""Disk Replace Wizard server add-on. Never edit vendor scripts, Perl modules or web assets."""
+import argparse
+import contextlib
+import fcntl
+import gzip
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+
+ROOT=Path('/usr/lib/disk-replace-wizard')
+HERE=Path(__file__).resolve().parent
+RUNTIME=Path('/run/disk-replace-wizard-ui')
+STATE=Path('/run/disk-replace-wizard')
+SYSTEM=Path('/etc/systemd/system')
+PM=Path('/usr/share/perl5/PVE/API2/Nodes.pm')
+JS=Path('/usr/share/pve-manager/js/pvemanagerlib.js')
+TK=Path('/usr/share/javascript/proxmox-widget-toolkit/proxmoxlib.js')
+SERVICES=('pvedaemon','pveproxy')
+NAME='85-disk-replace-wizard.conf'
+MARK='# Disk Replace Wizard server add-on v4'
+ENV={'PATH':'/usr/sbin:/usr/bin:/sbin:/bin','LC_ALL':'C','HOME':'/root'}
+
+
+def require(ok,msg):
+    if not ok:
+        raise RuntimeError(msg)
+
+
+def run(*a):
+    return subprocess.run(a,check=True,env=ENV,stdin=subprocess.DEVNULL,
+                          stdout=subprocess.PIPE,text=True,timeout=140).stdout.strip()
+
+
+def put(p,b):
+    with tempfile.NamedTemporaryFile(dir=p.parent,delete=False) as tmp:
+        tmp.write(b)
+        os.fchmod(tmp.fileno(),0o644)
+    os.replace(tmp.name,p)
+
+
+def bundle():
+    catalog=json.loads((HERE/'locales.json').read_text(encoding='utf8'))
+    require(all(set(v)==set(catalog['en']) and all(v.values()) for v in catalog.values()),'Locales')
+    ui=(HERE/'ui.js').read_bytes()
+    require(ui.count(b'/*DRW_LANG*/{}')==1,'UI')
+    return ui.replace(b'/*DRW_LANG*/{}',json.dumps(catalog,ensure_ascii=True).encode())
+
+
+def vendor():
+    js=JS.read_bytes()
+    pm=PM.read_bytes()
+    require(b'package PVE::API2::Nodes::Nodeinfo;' in pm,'Nodes.pm')
+    for src in (js,pm):
+        require(b'_ZFS_PATCH' not in src and b'zfsreplace' not in src and b'diskreplacewizard' not in src,'Remove legacy Disk Replace Wizard first')
+    require(b'ZFSDetail' in TK.read_bytes()+js,'ZFSDetail')
+    require(not Path(str(JS)+'.br').exists(),'Unsupported .br')
+    gz=Path(str(JS)+'.gz')
+    if gz.exists():
+        require(gzip.decompress(gz.read_bytes())==js,'Vendor gzip mismatch')
+    return js
+
+
+def clean_ui():
+    require(not RUNTIME.is_symlink(),'Unsafe runtime path')
+    for name in ('pvemanagerlib.js','pvemanagerlib.js.gz'):
+        (RUNTIME/name).unlink(missing_ok=True)
+    if RUNTIME.is_dir() and not any(RUNTIME.iterdir()):
+        RUNTIME.rmdir()
+
+
+def render():
+    clean_ui()
+    src=vendor()
+    payload=src+b'\n/* Disk Replace Wizard runtime */\n'+bundle()+b'\n'
+    RUNTIME.mkdir(mode=0o755,exist_ok=True)
+    st=RUNTIME.stat()
+    require(st.st_uid==os.geteuid() and not st.st_mode & 0o022,'Unsafe runtime permissions')
+    put(RUNTIME/'pvemanagerlib.js',payload)
+    if Path(str(JS)+'.gz').is_file():
+        put(RUNTIME/'pvemanagerlib.js.gz',gzip.compress(payload))
+
+
+def unit_file(name):
+    return SYSTEM/(name+'.service.d')/NAME
+
+
+def perl_flags(path):
+    line=path.read_bytes().splitlines()[0].decode('ascii').strip()
+    require(line in ('#!/usr/bin/perl','#!/usr/bin/perl -T'),'Unknown Perl interpreter '+line)
+    return ['-T'] if line.endswith(' -T') else []
+
+
+def dropin(name,flags):
+    require(name in SERVICES and flags in ([],['-T']),'Service')
+    proxy=name=='pveproxy'
+    lines=[MARK]
+    if proxy:
+        lines+=['[Unit]','Wants=disk-replace-wizard-render.service','After=disk-replace-wizard-render.service','']
+    lines+=['[Service]','ExecStart=','ExecStart='+' '.join(
+        ['/usr/bin/perl',*flags,'-I/usr/lib/disk-replace-wizard','-MDiskReplaceWizard','/usr/bin/'+name,'start'])]
+    if proxy:
+        for ext in ('','.gz'):
+            lines+=['BindReadOnlyPaths=-/run/disk-replace-wizard-ui/pvemanagerlib.js'+ext+':/usr/share/pve-manager/js/pvemanagerlib.js'+ext]
+    return ('\n'.join(lines)+'\n').encode()
+
+
+def installed(name):
+    p=unit_file(name)
+    require(not p.is_symlink() and not p.parent.is_symlink(),'Unsafe drop-in path '+str(p))
+    if not p.exists():
+        return False
+    require(p.read_bytes() in (dropin(name,[]),dropin(name,['-T'])),'Unrecognized drop-in '+str(p))
+    return True
+
+
+def service_flags(name):
+    path=Path('/usr/bin')/name
+    flags=perl_flags(path)
+    line=run('systemctl','show',name+'.service','--property=ExecStart','--value')
+    commands=re.findall(r'argv\[\]=([^;]+);',line)
+    require([x.strip() for x in commands]==[str(path)+' start'],'Non-standard ExecStart '+name)
+    require(run('systemctl','is-active',name)=='active',name+' inactive')
+    return flags
+
+
+def check_previous():
+    require(not any(Path('/opt').glob('??-zfs/owner')),'Remove previous Disk Replace Wizard version first')
+    for name in SERVICES:
+        require(not any(unit_file(name).parent.glob('85-??-zfs.conf')),
+                'Remove the previous add-on before activation')
+
+
+def probe():
+    vendor()
+    bundle()
+    check_previous()
+    require(HERE==ROOT,'Install the .deb package first')
+    for name in ('pveversion','zpool','lsblk','wipefs','findmnt','sgdisk','blockdev','udevadm','proxmox-boot-tool','pvesh','systemctl'):
+        require(shutil.which(name,path=ENV['PATH']),name)
+    for path in (ROOT,ROOT/'DiskReplaceWizard.pm',ROOT/'api.pl',ROOT/'replacement.py',ROOT/'ui.js',ROOT/'locales.json'):
+        info=path.lstat()
+        require(info.st_uid==0 and not info.st_mode & 0o022 and not stat.S_ISLNK(info.st_mode),str(path))
+    flags=perl_flags(Path('/usr/bin/pvesh'))
+    name=os.uname().nodename.split('.')[0]
+    result=run('/usr/bin/perl',*flags,'-I/usr/lib/disk-replace-wizard','-MDiskReplaceWizard','/usr/bin/pvesh',
+               'usage','/nodes/'+name+'/diskreplacewizard')
+    require('diskreplacewizard' in result,'PVE API probe failed')
+    print(run('pveversion'), '· API / ZFSDetail OK')
+
+
+def restart():
+    run('systemctl','daemon-reload')
+    for name in SERVICES:
+        run('systemctl','restart',name+'.service')
+        require(run('systemctl','is-active',name)=='active',name+' inactive')
+
+
+def live_check():
+    require((RUNTIME/JS.name).is_file(),
+            'Missing UI bundle. Check journalctl -u disk-replace-wizard-render.service')
+    for name in SERVICES:
+        pid=run('systemctl','show',name+'.service','--property=MainPID','--value')
+        require(pid.isdigit() and int(pid)>1,name+' PID')
+        if name=='pveproxy':
+            visible=Path('/proc',pid,'root',str(JS).lstrip('/'))
+            require(visible.read_bytes()==(RUNTIME/JS.name).read_bytes(),'Runtime UI missing')
+            if Path(str(JS)+'.gz').exists():
+                require(gzip.decompress(Path(str(visible)+'.gz').read_bytes())==visible.read_bytes(),'Runtime gzip')
+
+
+def remove_files(names):
+    for name in names:
+        if installed(name):
+            p=unit_file(name)
+            p.unlink()
+            if not any(p.parent.iterdir()):
+                p.parent.rmdir()
+
+
+def enable():
+    present=[n for n in SERVICES if installed(n)]
+    if present:
+        require(len(present)==2,'Incomplete add-on. Run disable.')
+        live_check()
+        return
+    probe()
+    flags={name:service_flags(name) for name in SERVICES}
+    made=[]
+    try:
+        for name in SERVICES:
+            p=unit_file(name)
+            p.parent.mkdir(mode=0o755,parents=True,exist_ok=True)
+            with p.open('xb') as out:
+                out.write(dropin(name,flags[name]))
+                made.append(name)
+        restart()
+        live_check()
+    except BaseException:
+        if made:
+            remove_files(made)
+            restart()
+        clean_ui()
+        raise
+
+
+def disable():
+    present=[n for n in SERVICES if installed(n)]
+    if present:
+        remove_files(present)
+        restart()
+    clean_ui()
+
+
+@contextlib.contextmanager
+def maintenance():
+    STATE.mkdir(mode=0o700,exist_ok=True)
+    st=STATE.lstat()
+    require(stat.S_ISDIR(st.st_mode) and st.st_uid==os.geteuid() and not st.st_mode & 0o077,'Unsafe state')
+    with (STATE/'lock').open('a') as f:
+        fcntl.flock(f,fcntl.LOCK_EX | fcntl.LOCK_NB)
+        require(not list(STATE.glob('*.boot')),'ESP pending. Complete boot first.')
+        yield
+
+
+def invalidate():
+    for p in STATE.iterdir():
+        if re.fullmatch(r'(?:[0-9a-f]{32}(?:\.ok)?|[0-9a-f]{48}\.web)',p.name):
+            p.unlink(missing_ok=True)
+
+
+def main():
+    parser=argparse.ArgumentParser(description='Disk Replace Wizard · server add-on')
+    parser.add_argument('action',choices=['check','enable','disable','status','render'])
+    action=parser.parse_args().action
+    require(os.geteuid()==0,'root required')
+    os.umask(0o022)
+    if action=='render':
+        render()
+        return
+    if action=='check':
+        probe()
+        if not any(installed(n) for n in SERVICES):
+            for name in SERVICES:
+                service_flags(name)
+    elif action=='status':
+        present=[n for n in SERVICES if installed(n)]
+        if present:
+            require(len(present)==2,'Incomplete configuration')
+            live_check()
+            print('Disk Replace Wizard · configuration and UI overlay verified')
+        else:
+            print('Disk Replace Wizard · disabled')
+    else:
+        with maintenance():
+            if action=='enable':
+                enable()
+            else:
+                disable()
+            invalidate()
+    print(action+' OK')
+
+
+if __name__=='__main__':
+    try:
+        main()
+    except Exception as exc:
+        print('Disk Replace Wizard · STOP · '+str(exc),file=sys.stderr)
+        sys.exit(1)

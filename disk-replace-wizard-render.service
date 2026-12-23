@@ -1,0 +1,10 @@
+[Unit]
+Description=Prepare the Disk Replace Wizard UI in volatile storage for pveproxy
+Before=pveproxy.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/lib/disk-replace-wizard/install.py render
+UMask=0022
+NoNewPrivileges=yes
+ProtectHome=yes

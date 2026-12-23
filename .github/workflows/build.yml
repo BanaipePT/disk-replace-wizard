@@ -1,0 +1,59 @@
+name: Build and test
+
+on:
+  push:
+    branches: [main]
+    tags: ['v0.4.0-beta']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Test, build and inspect Debian package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: bash testar.sh
+      - run: bash scripts/package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: disk-replace-wizard-debian
+          path: |
+            dist/*.deb
+            dist/SHA256SUMS
+            RELEASE.md
+          if-no-files-found: error
+          retention-days: 7
+
+  prerelease:
+    name: Publish private beta
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/tags/v0.4.0-beta' && github.event.repository.private == true && github.event.repository.fork == false
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: disk-replace-wizard-debian
+      - name: Verify the build and create the pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum -c SHA256SUMS)
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+          gh release create v0.4.0-beta --verify-tag --prerelease \
+            --repo "$GITHUB_REPOSITORY" --title "Disk Replace Wizard v0.4.0-beta" \
+            --notes-file RELEASE.md dist/disk-replace-wizard_0.4.0-beta_all.deb dist/SHA256SUMS
