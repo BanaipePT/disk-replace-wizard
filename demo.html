@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline';style-src 'unsafe-inline';connect-src 'none';form-action 'none';base-uri 'none'">
-<title>Disk Replace Wizard · DEMO 0.5.0-beta</title>
+<title>Disk Replace Wizard · DEMO 0.6.0-beta</title>
 <style>
 :root{color-scheme:dark;--base:#242424;--field:#1c1c1c;--bar:#333;--top:#424242;--btn:#454545;--line:#555;--edge:#727272;--ink:#f0f0f0;--soft:#c7c7c7;--hi:#374e62;--blue:#3995d7;--good:#43bf65;--warn:#ffd13b;--red:#fa8981;--shadow:#0009}
 :root[data-theme=light]{color-scheme:light;--base:#fff;--field:#fff;--bar:#f4f4f4;--top:#3892d4;--btn:#f7f7f7;--line:#c9c9c9;--edge:#a9a9a9;--ink:#232323;--soft:#515151;--hi:#c1ddf1;--blue:#157fcc;--good:#087833;--warn:#ad6800;--red:#ba231c;--shadow:#0004}
@@ -141,7 +141,10 @@ const catalog={
     "refresh": "Refresh",
     "dark": "Dark",
     "light": "Light",
-    "readonly": "Read-only"
+    "readonly": "Read-only",
+    "unrecognized": "No known signatures. Undetected data may be lost.",
+    "occupant": "Current device on this port",
+    "stalled": "No observed I/O activity. Do not retry."
   },
   "pt": {
     "replace": "Substituir disco",
@@ -178,7 +181,10 @@ const catalog={
     "refresh": "Atualizar",
     "dark": "Escuro",
     "light": "Claro",
-    "readonly": "Só de leitura"
+    "readonly": "Só de leitura",
+    "unrecognized": "Sem assinaturas conhecidas. Os dados não detetados podem perder-se.",
+    "occupant": "Disco atual nesta porta",
+    "stalled": "Sem atividade de E/S observada. Não repitas a operação."
   },
   "pt_BR": {
     "replace": "Substituir disco",
@@ -215,7 +221,10 @@ const catalog={
     "refresh": "Atualizar",
     "dark": "Escuro",
     "light": "Claro",
-    "readonly": "Somente leitura"
+    "readonly": "Somente leitura",
+    "unrecognized": "Sem assinaturas conhecidas. Dados não detectados podem ser perdidos.",
+    "occupant": "Disco atual nesta porta",
+    "stalled": "Nenhuma atividade de E/S observada. Não repita."
   },
   "nl": {
     "replace": "Schijf vervangen",
@@ -252,7 +261,10 @@ const catalog={
     "refresh": "Vernieuwen",
     "dark": "Donker",
     "light": "Licht",
-    "readonly": "Alleen-lezen"
+    "readonly": "Alleen-lezen",
+    "unrecognized": "Geen bekende kenmerken. Niet-gedetecteerde gegevens kunnen verloren gaan.",
+    "occupant": "Huidige schijf op deze poort",
+    "stalled": "Geen I/O-activiteit waargenomen. Niet opnieuw proberen."
   },
   "de": {
     "replace": "Datenträger ersetzen",
@@ -289,7 +301,10 @@ const catalog={
     "refresh": "Aktualisieren",
     "dark": "Dunkel",
     "light": "Hell",
-    "readonly": "Schreibgeschützt"
+    "readonly": "Schreibgeschützt",
+    "unrecognized": "Keine bekannten Signaturen. Unerkannte Daten können verloren gehen.",
+    "occupant": "Aktuelles Laufwerk an diesem Anschluss",
+    "stalled": "Keine E/A-Aktivität beobachtet. Nicht wiederholen."
   },
   "es": {
     "replace": "Sustituir disco",
@@ -326,7 +341,10 @@ const catalog={
     "refresh": "Actualizar",
     "dark": "Oscuro",
     "light": "Claro",
-    "readonly": "Solo lectura"
+    "readonly": "Solo lectura",
+    "unrecognized": "Sin firmas conocidas. Pueden perderse datos no detectados.",
+    "occupant": "Disco actual en este puerto",
+    "stalled": "Sin actividad de E/S observada. No repetir."
   },
   "fr": {
     "replace": "Remplacer le disque",
@@ -363,7 +381,10 @@ const catalog={
     "refresh": "Actualiser",
     "dark": "Sombre",
     "light": "Clair",
-    "readonly": "Lecture seule"
+    "readonly": "Lecture seule",
+    "unrecognized": "Aucune signature connue. Les données non détectées peuvent être perdues.",
+    "occupant": "Disque actuel sur ce port",
+    "stalled": "Aucune activité d’E/S observée. Ne pas réessayer."
   },
   "it": {
     "replace": "Sostituisci disco",
@@ -400,7 +421,10 @@ const catalog={
     "refresh": "Aggiorna",
     "dark": "Scuro",
     "light": "Chiaro",
-    "readonly": "Sola lettura"
+    "readonly": "Sola lettura",
+    "unrecognized": "Nessuna firma nota. I dati non rilevati possono andare persi.",
+    "occupant": "Disco attuale su questa porta",
+    "stalled": "Nessuna attività I/O osservata. Non riprovare."
   },
   "pl": {
     "replace": "Wymień dysk",
@@ -437,7 +461,10 @@ const catalog={
     "refresh": "Odśwież",
     "dark": "Ciemny",
     "light": "Jasny",
-    "readonly": "Tylko do odczytu"
+    "readonly": "Tylko do odczytu",
+    "unrecognized": "Brak znanych sygnatur. Niewykryte dane mogą zostać utracone.",
+    "occupant": "Bieżący dysk w tym porcie",
+    "stalled": "Brak widocznej aktywności we/wy. Nie ponawiaj."
   },
   "ru": {
     "replace": "Заменить диск",
@@ -474,7 +501,10 @@ const catalog={
     "refresh": "Обновить",
     "dark": "Тёмная",
     "light": "Светлая",
-    "readonly": "Только чтение"
+    "readonly": "Только чтение",
+    "unrecognized": "Нет известных сигнатур. Необнаруженные данные могут быть потеряны.",
+    "occupant": "Текущий диск на этом порту",
+    "stalled": "Активность ввода-вывода не наблюдается. Не повторяйте."
   },
   "ukr": {
     "replace": "Замінити диск",
@@ -511,7 +541,10 @@ const catalog={
     "refresh": "Оновити",
     "dark": "Темна",
     "light": "Світла",
-    "readonly": "Лише читання"
+    "readonly": "Лише читання",
+    "unrecognized": "Відомих сигнатур немає. Невиявлені дані може бути втрачено.",
+    "occupant": "Поточний диск на цьому порту",
+    "stalled": "Немає видимої активності вводу-виводу. Не повторюйте."
   },
   "zh_CN": {
     "replace": "更换磁盘",
@@ -548,7 +581,10 @@ const catalog={
     "refresh": "刷新",
     "dark": "深色",
     "light": "浅色",
-    "readonly": "只读"
+    "readonly": "只读",
+    "unrecognized": "未发现已知签名。未检测到的数据可能丢失。",
+    "occupant": "此端口当前的磁盘",
+    "stalled": "未观察到 I/O 活动。请勿重试。"
   },
   "zh_TW": {
     "replace": "更換磁碟",
@@ -585,7 +621,10 @@ const catalog={
     "refresh": "重新整理",
     "dark": "深色",
     "light": "淺色",
-    "readonly": "唯讀"
+    "readonly": "唯讀",
+    "unrecognized": "未發現已知簽章。未偵測到的資料可能遺失。",
+    "occupant": "此連接埠目前的磁碟",
+    "stalled": "未觀察到 I/O 活動。請勿重試。"
   },
   "ja": {
     "replace": "ディスクを交換",
@@ -622,7 +661,10 @@ const catalog={
     "refresh": "更新",
     "dark": "ダーク",
     "light": "ライト",
-    "readonly": "読み取り専用"
+    "readonly": "読み取り専用",
+    "unrecognized": "既知のシグネチャなし。未検出のデータが失われる可能性があります。",
+    "occupant": "現在このポートにあるディスク",
+    "stalled": "入出力の動作が確認できません。再試行しないでください。"
   },
   "ko": {
     "replace": "디스크 교체",
@@ -659,7 +701,10 @@ const catalog={
     "refresh": "새로 고침",
     "dark": "어둡게",
     "light": "밝게",
-    "readonly": "읽기 전용"
+    "readonly": "읽기 전용",
+    "unrecognized": "알려진 서명이 없습니다. 감지되지 않은 데이터가 손실될 수 있습니다.",
+    "occupant": "현재 이 포트에 연결된 디스크",
+    "stalled": "I/O 활동이 관찰되지 않습니다. 다시 시도하지 마세요."
   },
   "ar": {
     "replace": "استبدال القرص",
@@ -696,7 +741,10 @@ const catalog={
     "refresh": "تحديث",
     "dark": "داكن",
     "light": "فاتح",
-    "readonly": "للقراءة فقط"
+    "readonly": "للقراءة فقط",
+    "unrecognized": "لا توجد تواقيع معروفة. قد تُفقد بيانات غير مكتشفة.",
+    "occupant": "القرص الحالي على هذا المنفذ",
+    "stalled": "لم يُرصد نشاط إدخال أو إخراج. لا تعد المحاولة."
   },
   "he": {
     "replace": "החלפת דיסק",
@@ -733,7 +781,10 @@ const catalog={
     "refresh": "רענון",
     "dark": "כהה",
     "light": "בהיר",
-    "readonly": "לקריאה בלבד"
+    "readonly": "לקריאה בלבד",
+    "unrecognized": "לא נמצאו חתימות מוכרות. נתונים שלא זוהו עלולים להימחק.",
+    "occupant": "הדיסק המחובר כעת ליציאה זו",
+    "stalled": "לא נצפתה פעילות קלט או פלט. אין לנסות שוב."
   },
   "fa": {
     "replace": "تعویض دیسک",
@@ -770,7 +821,10 @@ const catalog={
     "refresh": "تازه‌سازی",
     "dark": "تیره",
     "light": "روشن",
-    "readonly": "فقط خواندنی"
+    "readonly": "فقط خواندنی",
+    "unrecognized": "امضای شناخته‌شده‌ای نیست. داده‌های شناسایی‌نشده ممکن است از بین بروند.",
+    "occupant": "دیسک کنونی این درگاه",
+    "stalled": "فعالیت ورودی یا خروجی دیده نشد. دوباره تلاش نکنید."
   },
   "tr": {
     "replace": "Diski değiştir",
@@ -807,7 +861,10 @@ const catalog={
     "refresh": "Yenile",
     "dark": "Koyu",
     "light": "Açık",
-    "readonly": "Salt okunur"
+    "readonly": "Salt okunur",
+    "unrecognized": "Bilinen imza yok. Algılanamayan veriler kaybolabilir.",
+    "occupant": "Bu bağlantı noktasındaki mevcut disk",
+    "stalled": "G/Ç etkinliği gözlenmedi. Tekrar denemeyin."
   },
   "sv": {
     "replace": "Byt disk",
@@ -844,7 +901,10 @@ const catalog={
     "refresh": "Uppdatera",
     "dark": "Mörk",
     "light": "Ljus",
-    "readonly": "Skrivskyddad"
+    "readonly": "Skrivskyddad",
+    "unrecognized": "Inga kända signaturer. Oupptäckta data kan gå förlorade.",
+    "occupant": "Aktuell disk på den här porten",
+    "stalled": "Ingen observerad I/O-aktivitet. Försök inte igen."
   },
   "da": {
     "replace": "Udskift disk",
@@ -881,7 +941,10 @@ const catalog={
     "refresh": "Opdater",
     "dark": "Mørk",
     "light": "Lys",
-    "readonly": "Skrivebeskyttet"
+    "readonly": "Skrivebeskyttet",
+    "unrecognized": "Ingen kendte signaturer. Uopdagede data kan gå tabt.",
+    "occupant": "Aktuel disk på denne port",
+    "stalled": "Ingen observeret I/O-aktivitet. Prøv ikke igen."
   },
   "nb": {
     "replace": "Bytt disk",
@@ -918,7 +981,10 @@ const catalog={
     "refresh": "Oppdater",
     "dark": "Mørk",
     "light": "Lys",
-    "readonly": "Skrivebeskyttet"
+    "readonly": "Skrivebeskyttet",
+    "unrecognized": "Ingen kjente signaturer. Uoppdagede data kan gå tapt.",
+    "occupant": "Gjeldende disk på denne porten",
+    "stalled": "Ingen observert I/O-aktivitet. Ikke prøv igjen."
   },
   "nn": {
     "replace": "Byt disk",
@@ -955,7 +1021,10 @@ const catalog={
     "refresh": "Oppdater",
     "dark": "Mørk",
     "light": "Lys",
-    "readonly": "Skriveverna"
+    "readonly": "Skriveverna",
+    "unrecognized": "Ingen kjende signaturar. Uoppdaga data kan gå tapt.",
+    "occupant": "Gjeldande disk på denne porten",
+    "stalled": "Ingen observert I/O-aktivitet. Ikkje prøv igjen."
   },
   "ca": {
     "replace": "Substitueix el disc",
@@ -992,7 +1061,10 @@ const catalog={
     "refresh": "Actualitza",
     "dark": "Fosc",
     "light": "Clar",
-    "readonly": "Només lectura"
+    "readonly": "Només lectura",
+    "unrecognized": "Sense signatures conegudes. Es poden perdre dades no detectades.",
+    "occupant": "Disc actual en aquest port",
+    "stalled": "No s’observa activitat d’E/S. No ho torneu a provar."
   },
   "gl": {
     "replace": "Substituír disco",
@@ -1029,7 +1101,10 @@ const catalog={
     "refresh": "Actualizar",
     "dark": "Escuro",
     "light": "Claro",
-    "readonly": "Só lectura"
+    "readonly": "Só lectura",
+    "unrecognized": "Sen sinaturas coñecidas. Pódense perder datos non detectados.",
+    "occupant": "Disco actual neste porto",
+    "stalled": "Non se observa actividade de E/S. Non repitas."
   },
   "eu": {
     "replace": "Ordeztu diskoa",
@@ -1066,7 +1141,10 @@ const catalog={
     "refresh": "Freskatu",
     "dark": "Iluna",
     "light": "Argia",
-    "readonly": "Irakurtzeko soilik"
+    "readonly": "Irakurtzeko soilik",
+    "unrecognized": "Ez dago sinadura ezagunik. Detektatu gabeko datuak gal daitezke.",
+    "occupant": "Ataka honetako uneko diskoa",
+    "stalled": "Ez da S/I jarduerarik ikusi. Ez saiatu berriro."
   },
   "ga": {
     "replace": "Ionadaigh diosca",
@@ -1103,7 +1181,10 @@ const catalog={
     "refresh": "Athnuaigh",
     "dark": "Dorcha",
     "light": "Geal",
-    "readonly": "Léamh amháin"
+    "readonly": "Léamh amháin",
+    "unrecognized": "Gan sínithe aitheanta. D’fhéadfaí sonraí nár aimsíodh a chailleadh.",
+    "occupant": "An diosca reatha ar an bport seo",
+    "stalled": "Níor braitheadh gníomhaíocht I/O. Ná bain triail eile as."
   },
   "cs": {
     "replace": "Vyměnit disk",
@@ -1140,7 +1221,10 @@ const catalog={
     "refresh": "Obnovit",
     "dark": "Tmavý",
     "light": "Světlý",
-    "readonly": "Pouze pro čtení"
+    "readonly": "Pouze pro čtení",
+    "unrecognized": "Žádné známé podpisy. Nezjištěná data mohou být ztracena.",
+    "occupant": "Aktuální disk na tomto portu",
+    "stalled": "Nebyla pozorována aktivita I/O. Neopakujte akci."
   },
   "hu": {
     "replace": "Lemez cseréje",
@@ -1177,7 +1261,10 @@ const catalog={
     "refresh": "Frissítés",
     "dark": "Sötét",
     "light": "Világos",
-    "readonly": "Csak olvasható"
+    "readonly": "Csak olvasható",
+    "unrecognized": "Nincs ismert aláírás. A fel nem ismert adatok elveszhetnek.",
+    "occupant": "Az aktuális lemez ezen a porton",
+    "stalled": "Nem látható I/O-aktivitás. Ne próbálja újra."
   },
   "hr": {
     "replace": "Zamijeni disk",
@@ -1214,7 +1301,10 @@ const catalog={
     "refresh": "Osvježi",
     "dark": "Tamno",
     "light": "Svijetlo",
-    "readonly": "Samo za čitanje"
+    "readonly": "Samo za čitanje",
+    "unrecognized": "Nema poznatih potpisa. Neotkriveni podaci mogu biti izgubljeni.",
+    "occupant": "Trenutačni disk na ovom priključku",
+    "stalled": "Nema opažene U/I aktivnosti. Ne ponavljajte."
   },
   "sl": {
     "replace": "Zamenjaj disk",
@@ -1251,7 +1341,10 @@ const catalog={
     "refresh": "Osveži",
     "dark": "Temno",
     "light": "Svetlo",
-    "readonly": "Samo za branje"
+    "readonly": "Samo za branje",
+    "unrecognized": "Ni znanih podpisov. Nezaznani podatki se lahko izgubijo.",
+    "occupant": "Trenutni disk na teh vratih",
+    "stalled": "Ni opažene V/I dejavnosti. Ne ponavljajte."
   },
   "bg": {
     "replace": "Смяна на диск",
@@ -1288,7 +1381,10 @@ const catalog={
     "refresh": "Обновяване",
     "dark": "Тъмна",
     "light": "Светла",
-    "readonly": "Само за четене"
+    "readonly": "Само за четене",
+    "unrecognized": "Няма известни сигнатури. Неоткритите данни може да бъдат загубени.",
+    "occupant": "Текущ диск на този порт",
+    "stalled": "Не се наблюдава входно-изходна дейност. Не повтаряйте."
   },
   "el_GR": {
     "replace": "Αντικατάσταση δίσκου",
@@ -1325,7 +1421,10 @@ const catalog={
     "refresh": "Ανανέωση",
     "dark": "Σκούρο",
     "light": "Φωτεινό",
-    "readonly": "Μόνο για ανάγνωση"
+    "readonly": "Μόνο για ανάγνωση",
+    "unrecognized": "Δεν υπάρχουν γνωστές υπογραφές. Μπορεί να χαθούν μη εντοπισμένα δεδομένα.",
+    "occupant": "Τρέχων δίσκος σε αυτή τη θύρα",
+    "stalled": "Δεν παρατηρήθηκε δραστηριότητα I/O. Μην επαναλάβετε."
   },
   "ka": {
     "replace": "დისკის შეცვლა",
@@ -1362,7 +1461,10 @@ const catalog={
     "refresh": "განახლება",
     "dark": "მუქი",
     "light": "ღია",
-    "readonly": "მხოლოდ წაკითხვა"
+    "readonly": "მხოლოდ წაკითხვა",
+    "unrecognized": "ცნობილი ხელმოწერები არ არის. აღმოუჩენელი მონაცემები შეიძლება დაიკარგოს.",
+    "occupant": "ამ პორტის მიმდინარე დისკი",
+    "stalled": "I/O აქტივობა არ ჩანს. არ გაიმეოროთ."
   },
   "mn": {
     "replace": "Диск солих",
@@ -1399,7 +1501,10 @@ const catalog={
     "refresh": "Шинэчлэх",
     "dark": "Бараан",
     "light": "Цайвар",
-    "readonly": "Зөвхөн унших"
+    "readonly": "Зөвхөн унших",
+    "unrecognized": "Танигдсан гарын үсэг алга. Илрээгүй өгөгдөл устаж болзошгүй.",
+    "occupant": "Энэ портын одоогийн диск",
+    "stalled": "Оролт гаралтын идэвх ажиглагдсангүй. Дахин бүү оролд."
   },
   "bn": {
     "replace": "ডিস্ক বদলান",
@@ -1436,7 +1541,10 @@ const catalog={
     "refresh": "রিফ্রেশ",
     "dark": "গাঢ়",
     "light": "হালকা",
-    "readonly": "শুধু পড়া যাবে"
+    "readonly": "শুধু পড়া যাবে",
+    "unrecognized": "পরিচিত স্বাক্ষর নেই। শনাক্ত না হওয়া তথ্য হারিয়ে যেতে পারে।",
+    "occupant": "এই পোর্টের বর্তমান ডিস্ক",
+    "stalled": "কোনো ইনপুট বা আউটপুট দেখা যায়নি। পুনরায় চেষ্টা করবেন না।"
   },
   "lo": {
     "replace": "ປ່ຽນດິສກ໌",
@@ -1473,7 +1581,10 @@ const catalog={
     "refresh": "ໂຫຼດຄືນ",
     "dark": "ມືດ",
     "light": "ແຈ້ງ",
-    "readonly": "ອ່ານຢ່າງດຽວ"
+    "readonly": "ອ່ານຢ່າງດຽວ",
+    "unrecognized": "ບໍ່ພົບລາຍເຊັນທີ່ຮູ້ຈັກ. ຂໍ້ມູນທີ່ກວດບໍ່ພົບອາດສູນຫາຍ.",
+    "occupant": "ດິສກ໌ປັດຈຸບັນຢູ່ພອດນີ້",
+    "stalled": "ບໍ່ພົບກິດຈະກຳ I/O. ຢ່າລອງຊ້ຳ."
   }
 }
 ;
@@ -1560,7 +1671,7 @@ function draw(){
     el('three').textContent=t.type;
     const phrase=boot?mode.split(' · ')[1]+' '+target?.id:'ZFS rpool '+guid;
     el('challenge').textContent=phrase;
-    el('warning').textContent=boot?t.esp+' · '+t.boot:t.ack;
+    el('warning').textContent=boot?t.esp+' · '+t.boot:t.unrecognized+' '+t.ack;
     expected=[source,target?.id,phrase];
     inputs.forEach(i=>i.value='');el('ack').checked=false;
     el('run').hidden=step===4;
@@ -1588,7 +1699,7 @@ el('run').onclick=()=>{
     if(el('run').disabled)return;
     if(step===0||step===2){step++;draw();return;}
     el('finalTitle').textContent=step===1?t.execute:t.esp;
-    el('review').innerHTML='<p>'+escape(t.source)+'<bdi dir="ltr">'+escape(source)+'</bdi></p><p>'+escape(step===1?t.target:'ESP')+'<bdi dir="ltr">'+escape(target.id)+'</bdi></p><p>⚠ '+escape(step===1?t.erase:t.boot)+'</p>';
+    el('review').innerHTML='<p>'+escape(t.source)+'<bdi dir="ltr">'+escape(source)+'</bdi></p><p>'+escape(step===1?t.target:'ESP')+'<bdi dir="ltr">'+escape(target.id)+'</bdi></p><p>⚠ '+escape(step===1?t.unrecognized+' '+t.erase:t.boot)+'</p>';
     el('accept').textContent=step===1?t.execute:t.esp;el('final').showModal();
 };
 el('back').onclick=()=>el('final').close();

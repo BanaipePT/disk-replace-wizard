@@ -3,7 +3,7 @@
   <h1>Disk Replace Wizard</h1>
   <p>Inspect a failed ZFS member, confirm the replacement disk and follow recovery from the Proxmox VE web interface.</p>
   <a href="https://github.com/BanaipePT/disk-replace-wizard/actions/workflows/build.yml"><img alt="Build and test" src="https://github.com/BanaipePT/disk-replace-wizard/actions/workflows/build.yml/badge.svg?branch=main"></a>
-  <p><a href="https://github.com/BanaipePT/disk-replace-wizard/releases/tag/v0.5.0-beta">Download v0.5.0-beta</a> · <a href="GUIDE.pt-PT.md">Guia em português</a> · <a href="#troubleshooting">Troubleshooting</a> · <a href="LICENSE">0BSD</a></p>
+  <p><a href="https://github.com/BanaipePT/disk-replace-wizard/releases/tag/v0.6.0-beta">Download v0.6.0-beta</a> · <a href="GUIDE.pt-PT.md">Guia em português</a> · <a href="#troubleshooting">Troubleshooting</a> · <a href="LICENSE">0BSD</a></p>
 </div>
 
 > [!WARNING]
@@ -34,18 +34,18 @@ The package runs on the node. It registers a protected API route, prepares a tem
 
 ### 1. Download and verify
 
-Download the two assets from the [pre-release](https://github.com/BanaipePT/disk-replace-wizard/releases/tag/v0.5.0-beta) or run the following command with GitHub CLI. Transfer both files to an empty directory on the lab node.
+Download the two assets from the [pre-release](https://github.com/BanaipePT/disk-replace-wizard/releases/tag/v0.6.0-beta) or run the following command with GitHub CLI. Transfer both files to an empty directory on the lab node.
 
 ```bash
-gh release download v0.5.0-beta --repo BanaipePT/disk-replace-wizard \
-  --pattern 'disk-replace-wizard_0.5.0-beta_all.deb' --pattern SHA256SUMS
+gh release download v0.6.0-beta --repo BanaipePT/disk-replace-wizard \
+  --pattern 'disk-replace-wizard_0.6.0-beta_all.deb' --pattern SHA256SUMS
 ```
 
 On the node, review the checksum and package information. The checksum detects corruption. The local package is unsigned.
 
 ```bash
 sha256sum -c SHA256SUMS &&
-dpkg-deb --info ./disk-replace-wizard_0.5.0-beta_all.deb
+dpkg-deb --info ./disk-replace-wizard_0.6.0-beta_all.deb
 ```
 
 ### 2. Install and check compatibility
@@ -54,7 +54,7 @@ Finish any pending replacement or boot work first. Remove older editions with th
 
 ```bash
 sha256sum -c SHA256SUMS &&
-apt install ./disk-replace-wizard_0.5.0-beta_all.deb &&
+apt install ./disk-replace-wizard_0.6.0-beta_all.deb &&
 disk-replace-wizard-plugin check
 ```
 
@@ -178,7 +178,7 @@ bash scripts/package.sh &&
 (cd dist && sha256sum -c SHA256SUMS)
 ```
 
-The [workflow](.github/workflows/build.yml) tests the main branch and pull requests, then builds and inspects the package. The badge tracks the main branch. A push of the exact beta tag to the original public repository publishes the verified package and checksum as a pre-release. The internal Debian version `0.5.0~beta` sorts before the stable version.
+The [workflow](.github/workflows/build.yml) tests the main branch and pull requests, then builds and inspects the package. The badge tracks the main branch. A push of the exact beta tag to the original public repository publishes the verified package and checksum as a pre-release. The internal Debian version `0.6.0~beta` sorts before the stable version.
 
 ## License and branding
 

@@ -102,11 +102,76 @@ def valid(pattern, value):
     return value
 
 
-def run(*args, write=False):
-    # No shell expansion, prompts, arbitrary environment or automatic retries.
-    p = subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True,
-                       encoding='utf8', errors='replace', env=ENV,
-                       timeout=None if write else 25,pass_fds=tuple(HELD) if write else ())
+SAMPLE_SECONDS=5
+STALL_SECONDS=120
+
+
+def io_counters(pid):
+    try:
+        fields=dict(line.split(': ',1) for line in Path('/proc',str(pid),'io').read_text().splitlines())
+        return tuple(int(fields[k]) for k in ('read_bytes','write_bytes','rchar','wchar'))
+    except (OSError,ValueError,KeyError):
+        return None
+
+
+def watch_file(operation):
+    return BASE/(valid(r'[0-9a-f]{32}',operation)+'.watch')
+
+
+def monitor_process(proc,watch):
+    """Observe direct-child I/O without signalling, retrying or killing the writer."""
+    operation,sequence=watch
+    path=watch_file(operation)
+    counters=None
+    last=None
+    started=time.monotonic()
+    while True:
+        now=time.monotonic()
+        observed=int(time.time())
+        sample=io_counters(proc.pid)
+        if sample is not None and counters is not None and sample!=counters:
+            last=observed
+            started=now
+        counters=sample
+        state='UNKNOWN' if sample is None else 'STALLED' if now-started>=STALL_SECONDS else 'RUNNING'
+        data=dict(sequence=sequence,process=proc.pid,monitor=state,lastActivity=last,sampledAt=observed,
+                  idleSeconds=max(0,int(now-started)),sampleClock=now)
+        try:
+            ledger.atomic(path,ledger.encode(data))
+        except OSError:
+            # Telemetry is optional once submitted. The durable intent remains.
+            pass
+        try:
+            return proc.communicate(timeout=SAMPLE_SECONDS)
+        except subprocess.TimeoutExpired:
+            continue
+
+
+def watch_status(r):
+    try:
+        path=watch_file(r['id'])
+        ledger.validate(path)
+        item=json.loads(path.read_bytes())
+        if item['sequence']==len(r['events']) and 0<=time.monotonic()-item['sampleClock']<=3*SAMPLE_SECONDS:
+            return {k:item[k] for k in ('process','monitor','lastActivity','sampledAt','idleSeconds')}
+    except (OSError,ValueError,KeyError,TypeError,ledger.JournalError):
+        pass
+    return dict(monitor='UNKNOWN')
+
+
+def run(*args,write=False,watch=None):
+    opts=dict(stdin=subprocess.DEVNULL,encoding='utf8',errors='replace',env=ENV)
+    if write:
+        check(watch is not None,'Registo de operação em falta.')
+        proc=subprocess.Popen(args,stdout=subprocess.PIPE,stderr=subprocess.PIPE,pass_fds=tuple(HELD),**opts)
+        stdout,stderr=monitor_process(proc,watch)
+        p=subprocess.CompletedProcess(args,proc.returncode,stdout,stderr)
+        try:
+            watch_file(watch[0]).unlink(missing_ok=True)
+        except OSError:
+            pass
+    else:
+        p=subprocess.run(args,capture_output=True,timeout=25,**opts)
     check(p.returncode == 0, f'{args[0]} ({p.returncode}) ' + (p.stderr or p.stdout)[-800:])
     if args==('proxmox-boot-tool','status'):
         return (p.stdout+'\n'+p.stderr).strip()
@@ -265,17 +330,26 @@ def old_identity(t,disks,links):
     # surviving device proves the exact model prefix, including underscores.
     leaf=t['old']['path']
     base=re.sub(r'-part[0-9]+$','',leaf)
-    owners=[x for x in disks if x['type']=='disk' and
-            any(links.get(k) in paths(x) for k in (base,leaf))]
-    if owners:
-        check(len(owners)==1,'Série de origem ambígua.')
+    refs={links[k] for k in (base,leaf) if k in links}
+    owners=[x for x in disks if x['type']=='disk' and refs & paths(x)]
+    if refs:
+        check(len(owners)==1 and refs <= paths(owners[0]),'Série de origem ambígua.')
         d=owners[0]
         checkid(d,disks)
-        check(all(k not in links or links[k] in paths(d) for k in (base,leaf)),'Série divergente.')
+        healthy=[member['path'] for group in t['groups'] for member in group['leaves']
+                 if member['state']=='ONLINE']
+        check(not any(links.get(name) in paths(d) for name in healthy),
+              'Origem coincide com um membro saudável.')
+        # A port locates a bay, not the failed member. Record the current
+        # occupant separately so even a change between plan and apply is seen.
         if base.startswith(PREFIX+'ata-') and known(d['serial']):
             check(base.endswith('_'+d['serial']),'Série de origem divergente.')
-        kind,value=identifier(d,base) if known(d.get('serial')) or known(d.get('wwn')) else ('ZFS GUID',t['old']['guid'])
-        return dict(serial=value,kind=kind,via='lsblk' if kind!='ZFS GUID' else 'ZFS',identity=identity(d))
+            return dict(serial=identifier(d,base)[1],kind='serial',via='lsblk',identity=identity(d))
+        if base.startswith(PREFIX+'wwn-') and known(d['wwn']):
+            check(base.casefold()==(PREFIX+'wwn-'+d['wwn']).casefold(),'WWN de origem divergente.')
+            return dict(serial=valid(r'[A-Za-z0-9_.:+-]{6,120}',d['wwn']),
+                        kind='WWN',via='lsblk',identity=identity(d))
+        return dict(serial=t['old']['guid'],kind='ZFS GUID',via='ZFS',occupant=identity(d))
     candidates=set()
     for peer in t['peers']:
         peerid=re.sub(r'-part[0-9]+$','',peer['path'])
@@ -295,6 +369,14 @@ def old_identity(t,disks,links):
     return dict(serial=sn,kind='serial',via='ZFS by-id')
 
 
+def distinct_roles(origin,target,peers):
+    owners=[origin[k] for k in ('identity','occupant') if k in origin]
+    members=[target,*peers,*owners]
+    for field in ('kname','maj:min','serial','wwn'):
+        values=[str(d[field]).casefold() for d in members if known(d.get(field))]
+        check(len(values)==len(set(values)),'Identidades de disco sobrepostas.')
+
+
 def inventory(pool, leaf):
     t = topology(pool)
     check(t['old']['path'] == leaf, 'O membro selecionado não corresponde à falha atual.')
@@ -310,6 +392,7 @@ def inventory(pool, leaf):
             continue
         try:
             checkid(d, disks)
+            distinct_roles(origin,d,[])
             if any(links.get(m['path']) in paths(d) for group in t['groups'] for m in group['leaves']):
                 continue
             for name in names:
@@ -327,6 +410,9 @@ def inventory(pool, leaf):
           (label(origin['kind']),origin['serial']),('ID',origin['via'])]
     if 'identity' in origin:
         info+=disk_details(next(x for x in disks if x['kname']==origin['identity']['kname']),links)
+    elif 'occupant' in origin:
+        info+=[(tr('occupant'),leaf)]
+        info+=disk_details(next(x for x in disks if x['kname']==origin['occupant']['kname']),links)
     else:
         info+=[('Linux','—'),('WWN','—')]
     return dict(node=NODE,pool=pool,old=leaf,state=t['old']['state'],origin=origin,details=info,
@@ -383,6 +469,9 @@ def usage(d, links, esp=False):
         try:
             for fd in (proc/'fd').iterdir():
                 try:
+                    # Ignore only this worker's exact reserved descriptors.
+                    if proc.name==str(os.getpid()) and fd.name.isdecimal() and int(fd.name) in HELD:
+                        continue
                     target=os.readlink(fd)
                     check(target not in names, 'Disco aberto por PID '+proc.name)
                     if target.startswith('/dev/'):
@@ -497,7 +586,7 @@ def inspect(pool, leaf, dest, after=None):
     d=physical(dest)
     origin=old_identity(t,disks,links)
     target_kind,target_ref=identifier(d,dest)
-    check(origin['serial']!=target_ref,'Série de origem igual ao destino.')
+    check(origin['serial'].casefold()!=target_ref.casefold(),'Série de origem igual ao destino.')
     check(links[dest]=='/dev/'+d['kname'], 'O destino deve ser um disco inteiro.')
     for group in t['groups']:
         for member in group['leaves']:
@@ -506,7 +595,7 @@ def inspect(pool, leaf, dest, after=None):
             if member['state']=='ONLINE':
                 physical(member['path'])
     peers=[physical(x['path']) for x in t['peers']]
-    check(len({p['kname'] for p in peers})==len(peers), 'Origens ambíguas.')
+    distinct_roles(origin,d,[physical(m['path']) for g in t['groups'] for m in g['leaves'] if m['state']=='ONLINE'])
     profile,report=source_profile(t,peers)
     for p in peers:
         check(d['size']>=p['size'] and d['log-sec']==p['log-sec'] and d['phy-sec']==p['phy-sec'],
@@ -559,6 +648,10 @@ def summary(p):
         lines.append(f"  {x['kname']}   {x['size']/2**20:.2f} MiB   {x['fstype'] or x['parttype'] or tr('unknown')}")
     if not p['before'].get('children'):
         lines.append('  0')
+    if f['origin'].get('occupant'):
+        lines+=['',tr('occupant'),display(f['origin']['occupant'])]
+    if not has_content(p):
+        lines+=['',tr('unrecognized')]
     lines+=['',tr('erase')]
     if f['profile']=='boot':
         lines += ['GPT → GUID → ZFS part3 → ONLINE → '+boot_label(f['boot']),tr('boot')]
@@ -627,6 +720,8 @@ def arm(token):
 
 def confirm_serials(p,source,target):
     f=p['fixed']
+    distinct_roles(f['origin'],f['device'],f['source'])
+    check(source not in protected_ids(f) and target not in protected_ids(f),'Conflito com membro saudável.')
     check(source==f['origin']['serial'] and target==f['target_ref'] and source!=target,
           'Confirmação das séries inválida.')
 
@@ -651,11 +746,16 @@ def lab_required():
     check(ledger.lab_enabled(BASE),'Modo só de leitura. Escrita de laboratório desativada.')
 
 
-def write_policy(p):
+def has_content(p):
     d=p['before']
+    return bool(d.get('children') or d.get('pttype') or d.get('ptuuid') or d.get('fstype') or
+                d.get('uuid') or d.get('label') or any(sig.strip() for _,sig in p['signatures']))
+
+
+def write_policy(p):
     if not ledger.lab_enabled(BASE):
         return tr('readonly')
-    if d.get('children') or d.get('pttype') or d.get('ptuuid') or d.get('fstype') or any(x[1] for x in p['signatures']):
+    if has_content(p):
         return tr('protected')
     if list(BASE.glob('*.boot')) or ledger.active():
         return tr('busy')
@@ -707,19 +807,39 @@ def write_step(r,phase,path,args,validate,part=None,**facts):
     lab_required()
     f=current_fixed(r)
     check_tasks()
+    previous=r['phase']
     # Logging an intent may involve disk I/O. Repeat the checks AFTER fsync.
     ledger.advance(r,phase,worker=WORKER,**facts)
     audit_step(r['id'],phase+' · '+path)
-    check_tasks()
-    validate()
-    with reservation(f,path,part):
-        lab_required()
-        guard(f)
-        if part is not None:
-            current=next((x for x in ls() if x['kname']==f['device']['kname']),None)
-            check(current and identity(current)==f['device'] and part in current.get('children',[])
-                  and os.path.realpath(path)=='/dev/'+part['kname'],'Partição trocada antes da escrita.')
-        return run(*args,write=True)
+    submitted=False
+    try:
+        check_tasks()
+        validate()
+        with reservation(f,path,part):
+            check_tasks()
+            # Repeat the complete phase-specific validation under the disk locks.
+            # Do not keep O_EXCL across an external tool's independent open.
+            validate()
+            if part is not None:
+                current=next((x for x in ls() if x['kname']==f['device']['kname']),None)
+                check(current and identity(current)==f['device'] and part in current.get('children',[])
+                      and os.path.realpath(path)=='/dev/'+part['kname'],'Partição trocada antes da escrita.')
+            pool=f['topology']['pool']
+            if phase in ('GPT_WRITING','REPLACE_SUBMITTING'):
+                check(topology(pool)==f['topology'],'Topologia alterada durante a reserva.')
+            else:
+                online(f,r['facts']['new_guid'])
+            lab_required()
+            guard(f)
+            submitted=True
+            return run(*args,write=True,watch=(r['id'],len(r['events'])))
+    except Exception:
+        if not submitted:
+            # There is no ambiguity before invoking the writer. New confirmations
+            # are mandatory and consumed proofs cannot survive this transition.
+            ledger.advance(r,'CANCELLED' if previous=='PREPARED' else previous,
+                           refused_before_submission=phase)
+        raise
 
 
 def verify_gpt(dest):
@@ -761,7 +881,7 @@ def submit_replace(r):
                   'Partição trocada antes do replace.')
         else:
             current=inspect(t['pool'],t['old']['path'],dest)
-            check(current['fixed']==f and not any(s for _,s in current['signatures']),
+            check(current['fixed']==f and not has_content(current),
                   'Disco de dados alterado.')
         check(topology(t['pool'])==t,'Última verificação da pool falhou.')
     write_step(r,'REPLACE_SUBMITTING',dest,('zpool','replace',t['pool'],t['old']['guid'],dest),validate,part)
@@ -922,6 +1042,9 @@ def boot_check(f,accepted=None):
 def current_fixed(r):
     """Rediscover only strong identities across a reboot. Never trust a reused path."""
     f=json.loads(json.dumps(r['snapshot']['fixed']))
+    distinct_roles(f['origin'],f['device'],f['source'])
+    check(f['origin']['serial'] not in protected_ids(f) and f['target_ref'] not in protected_ids(f),
+          'Conflito com membro saudável.')
     if 'newparts' in r['facts']:
         f['newparts']=r['facts']['newparts']
         f['gpt']=r['facts']['gpt']
@@ -977,8 +1100,12 @@ def online(f,expected_guid=None,transient=False):
     links=aliases()
     disks=ls()
     target=next((x for x in disks if x['kname']==f['device']['kname']),None)
-    check(target is not None and identity(target)==f['device'],'Destino divergente.')
+    check(target is not None and identity(target)==f['device'] and
+          links.get(f['destination'])=='/dev/'+target['kname'],'Destino divergente.')
     checkid(target,disks)
+    origin=old_identity(t,disks,links)
+    check(origin==f['origin'],'Identidade da origem alterada.')
+    distinct_roles(origin,target,f['source'])
     i=1
     found=None
     for group in t['groups']:
@@ -1153,8 +1280,13 @@ def review(pool,issue=True):
             age=max(0,int(time.time())-event['at'])
             out.update(lastChange=event['at'],pending=True,operation=r['id'],phase=r['phase'],elapsed=age,
                        worker=event['worker'],running=busy,operationPool=f['topology']['pool'])
-            if f['topology']['pool']!=pool or busy:
-                out.update(blocked=tr('busy'),status=tr('busy') if age<120 else tr('check'))
+            if busy:
+                out.update(watch_status(r))
+                out.update(blocked=tr('busy'),status=tr('stalled') if out['monitor']=='STALLED'
+                           else tr('busy') if age<STALL_SECONDS else tr('check'))
+                return out
+            if f['topology']['pool']!=pool:
+                out.update(blocked=tr('busy'),status=tr('check'))
                 return out
             out.update(status=observation(pool),sourceInfo=p.get('sourceInfo',[]),targetInfo=p.get('targetInfo',[]),
                        source=f['origin']['serial'],target=f['target_ref'],keep=protected_ids(f)[0],

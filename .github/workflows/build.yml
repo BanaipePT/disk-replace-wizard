@@ -2,8 +2,8 @@ name: Build and test
 
 on:
   push:
-    branches: [main]
-    tags: ['v0.5.0-beta']
+    branches: [main, 'release/v0.6.0-beta']
+    tags: ['v0.6.0-beta']
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -13,52 +13,135 @@ permissions:
 
 jobs:
   build:
-    name: Test, build and inspect Debian package
+    name: Test, build, sign and verify
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '22'
       - run: bash testar.sh
-      - name: Check GPT and FAT on temporary files
+      - name: Install test utilities
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends gdisk dosfstools mtools
-          bash scripts/test-images.sh
+          sudo apt-get install -y --no-install-recommends gdisk dosfstools mtools debsig-verify apt-utils
+      - run: bash scripts/test-images.sh
       - run: bash scripts/package.sh
-      - uses: actions/upload-artifact@v4
+      - name: Test embedded and detached OpenPGP signatures
+        run: |
+          command -v debsig-verify
+          bash scripts/sign-release.sh dist
+      - name: Authenticate a temporary APT archive and download without installing
+        run: |
+          bash scripts/apt-archive.sh --test
+          bash scripts/apt-check.sh --local
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: disk-replace-wizard-debian
           path: |
-            dist/*.deb
+            dist/disk-replace-wizard_0.6.0-beta_all.deb
+            dist/disk-replace-wizard_0.6.0-beta_all.deb.asc
             dist/SHA256SUMS
-            RELEASE.md
+            dist/SHA256SUMS.asc
+            dist/release-key.asc
           if-no-files-found: error
           retention-days: 7
 
-  prerelease:
-    name: Publish public beta
+  archive:
+    name: Sign the beta APT archive
     needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/tags/v0.5.0-beta' && github.repository == 'BanaipePT/disk-replace-wizard' && github.event.repository.private == false && github.event.repository.fork == false
-    permissions:
-      contents: write
+    if: github.event_name == 'push' && github.ref == 'refs/tags/v0.6.0-beta' && github.repository == 'BanaipePT/disk-replace-wizard' && github.event.repository.private == false && github.event.repository.fork == false
+    environment: apt-beta
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: disk-replace-wizard-debian
-      - name: Verify the build and create the pre-release
+          path: dist
+      - name: Verify the tested package
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends apt-utils
+          (cd dist && sha256sum -c SHA256SUMS)
+      - name: Sign APT metadata with the restricted archive identity
+        env:
+          DRW_APT_SIGNING_KEY: ${{ secrets.DRW_APT_SIGNING_KEY }}
+        run: bash scripts/apt-archive.sh --publish
+      - run: bash scripts/apt-check.sh --local
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
+        with:
+          path: _site
+
+  prerelease:
+    name: Publish signed public beta
+    needs: archive
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: disk-replace-wizard-debian
+          path: dist
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: |
+            dist/disk-replace-wizard_0.6.0-beta_all.deb
+            dist/release-key.asc
+            packaging/archive.gpg
+      - name: Verify tag and create a new pre-release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           (cd dist && sha256sum -c SHA256SUMS)
           test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = false
-          gh release create v0.5.0-beta --verify-tag --prerelease \
-            --repo "$GITHUB_REPOSITORY" --title "Disk Replace Wizard v0.5.0-beta" \
-            --notes-file RELEASE.md dist/disk-replace-wizard_0.5.0-beta_all.deb dist/SHA256SUMS
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)" = "$GITHUB_SHA"
+          fingerprint=$(gpg --batch --with-colons --show-keys dist/release-key.asc | awk -F: '$1=="fpr"{print $10}')
+          (cd dist && bash ../scripts/verify-release.sh "$fingerprint")
+          printf '\nOpenPGP release fingerprint `%s`\n' "$fingerprint" >> RELEASE.md
+          gh release create v0.6.0-beta --verify-tag --prerelease \
+            --repo "$GITHUB_REPOSITORY" --title "Disk Replace Wizard v0.6.0-beta" \
+            --notes-file RELEASE.md dist/*.deb dist/*.asc dist/SHA256SUMS packaging/archive.gpg
+
+  pages:
+    needs: prerelease
+    permissions:
+      pages: write
+      id-token: write
+      contents: read
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: disk-replace-wizard-debian
+          path: dist
+      - id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
+      - name: Test apt update and compare the public package
+        run: |
+          for attempt in 1 2 3 4 5 6; do
+            if bash scripts/apt-check.sh --live; then exit 0; fi
+            sleep 15
+          done
+          exit 1

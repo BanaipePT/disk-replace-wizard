@@ -234,3 +234,25 @@ test('no late authorization after closing modal',()=>{
     s.find('Window').close();s.approve();
     assert.equal(s.state.confirm,undefined);assert.equal(s.requests.length,3);
 });
+test('old healthy member cannot be confirmed as source even during recovery',()=>{
+    const s=setup();s.statusBtn.handler();
+    s.reply({lang:'pt',node:'lab-01',pool:'rpool',status:'ONLINE',action:'format',ready:true,pending:true,
+        token,proof:'a'.repeat(48),target,source:good,keep:good,esp:dest+'-part2',boot:'UEFI · GRUB',phrase:'GRUB '+target});
+    assert.equal(s.button(s.t.esp),undefined);
+});
+test('stalled writer displays caution without a second submit',()=>{
+    const s=setup();s.statusBtn.handler();
+    s.reply({lang:'pt',node:'lab-01',pool:'rpool',status:'',action:'format',ready:true,pending:true,
+        token,proof:'a'.repeat(48),target,source:old,keep:good,esp:dest+'-part2',boot:'UEFI · GRUB',
+        phrase:'GRUB '+target,monitor:'STALLED',process:303,lastActivity:12345});
+    const text=s.find('Window').items[0].value;
+    for(const word of ['STALLED','PID 303',s.t.stalled,'I/O']) assert.ok(text.includes(word));
+    assert.equal(s.button(s.t.esp),undefined);
+});
+test('all locales explicitly warn about undetected data before confirmation',()=>{
+    for(const lang of Object.keys(catalog)){
+        const s=setup(lang,'en',lang);s.prepare();
+        assert.ok(s.t.unrecognized && s.find('Checkbox').boxLabel.includes(s.t.unrecognized));
+        assert.ok(s.t.stalled && s.t.occupant);
+    }
+});

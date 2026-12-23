@@ -1,6 +1,6 @@
 # Disk Replace Wizard • Extensão da Web GUI no servidor
 
-Versão 0.5.0-beta para avaliação em laboratório
+Versão 0.6.0-beta para avaliação em laboratório
 
 O pacote instala o assistente no nó Proxmox VE. A interface é servida pelo pveproxy já existente. Os utilizadores não instalam extensões, scripts ou certificados no navegador. A substituição, as duas autorizações e o acompanhamento do estado ficam na interface. Só a administração do pacote exige acesso root ao nó.
 
@@ -8,7 +8,7 @@ O pacote instala o assistente no nó Proxmox VE. A interface é servida pelo pve
 
 ## 1. Instalação
 
-Guarda o ficheiro `disk-replace-wizard_0.5.0-beta_all.deb` e o manifesto `SHA256SUMS` da mesma versão em `/root`. Podes compilar o pacote com as instruções do README. O pacote é uma compilação local sem assinatura de repositório. Revê os ficheiros e usa uma sessão de manutenção por SSH ou consola de gestão remota, com uma segunda via de recuperação disponível.
+Guarda o ficheiro `disk-replace-wizard_0.6.0-beta_all.deb` e o manifesto `SHA256SUMS` da mesma versão em `/root`. Podes compilar o pacote com as instruções do README. O pacote é uma compilação local sem assinatura de repositório. Revê os ficheiros e usa uma sessão de manutenção por SSH ou consola de gestão remota, com uma segunda via de recuperação disponível.
 
 Se já existir outra edição do assistente, termina todas as operações, incluindo o arranque pendente, e remove a edição anterior com o respetivo desinstalador. Confirma que a interface original funciona antes de continuar. Nunca atives duas edições ao mesmo tempo.
 
@@ -17,7 +17,7 @@ Instala primeiro sem ativar a extensão.
 ```bash
 cd /root
 sha256sum -c SHA256SUMS &&
-apt install ./disk-replace-wizard_0.5.0-beta_all.deb &&
+apt install ./disk-replace-wizard_0.6.0-beta_all.deb &&
 disk-replace-wizard-plugin check
 ```
 

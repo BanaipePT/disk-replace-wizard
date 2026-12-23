@@ -129,11 +129,13 @@
                 const validAction=replace ? /^ZFS [a-zA-Z0-9._-]+ [1-9][0-9]{0,19}$/.test(r.phrase) &&
                     r.phrase.split(' ')[1]===pool && r.esp?.endsWith('-part3') :
                     (init || r.action==='format') && r.phrase===loader+r.target && r.esp?.endsWith('-part2');
-                const ready=validAction && !r.readonly && !r.uncertain && !r.running && !r.blocked &&
+                const ready=validAction && !r.monitor && r.keep && r.keep!==r.source && r.keep!==r.target && !r.readonly && !r.uncertain && !r.running && !r.blocked &&
                     r.ready===true && r.pending===true && /^[a-f0-9]{48}$/.test(r.proof) &&
                     /^[a-f0-9]{32}$/.test(r.token) && r.target && r.source && r.source!==r.target;
                 const stamp=value=>Number.isFinite(value)?new Date(value*1000).toLocaleString():'';
-                const state=[r.observedAt?t.refresh+' · '+stamp(r.observedAt):'',r.readonly?t.readonly:'',r.operationPool,r.phase,stamp(r.lastChange),r.operation,
+                const state=[r.monitor,r.monitor==='STALLED'?t.stalled:'',
+                    r.process?'PID '+r.process:'',r.sampledAt?t.refresh+' · '+stamp(r.sampledAt):'',
+                    r.monitor?'I/O · '+(stamp(r.lastActivity)||t.unknown):'',r.observedAt?t.refresh+' · '+stamp(r.observedAt):'',r.readonly?t.readonly:'',r.operationPool,r.phase,stamp(r.lastChange),r.operation,
                     Number.isFinite(r.elapsed)?r.elapsed+' s':'',r.worker,r.running?'ZFS % · '+t.unknown:'',r.uncertain?t.check:'',r.blocked].filter(Boolean);
                 const items=[{xtype:'textareafield',readOnly:true,height:208,value:[...state,r.status].join('\n'),
                     fieldStyle:'font:12px/1.5 monospace;direction:ltr;'}];
@@ -203,7 +205,7 @@
                 inputAttrTpl:'autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off"'});
             const from=field(t.source+' · '+t.serial,'drwSource'),to=field(t.target+' · '+t.serial,'drwTarget');
             const phrase=field(t.type,'drwPhrase');
-            const ack=Ext.create('Ext.form.field.Checkbox',{hidden:true,boxLabel:t.ack});
+            const ack=Ext.create('Ext.form.field.Checkbox',{hidden:true,boxLabel:t.unrecognized+' '+t.ack});
             const sim=Ext.create('Ext.button.Button',{text:t.preview,handler:()=>{
                 const d=chosen();
                 if (!d || !serial(d.serial) || d.serial===inv.origin.serial) return warn(t.pick+' · '+t.target);
@@ -245,7 +247,7 @@
                     const html='<b>'+escape(node)+' / '+escape(pool)+' · '+escape(r.boot)+'</b><br><br>'+
                         escape(t.source)+' &nbsp; <bdi style="font:bold 17px monospace;overflow-wrap:anywhere">'+escape(r.source)+'</bdi><br>'+
                         escape(t.target)+' &nbsp; <bdi style="font:bold 17px monospace;overflow-wrap:anywhere">'+escape(r.target)+'</bdi><br><br>'+
-                        escape(t.erase)+'<br>'+escape(t.arm)+' · 120 s';
+                        escape(t.unrecognized)+'<br>'+escape(t.erase)+'<br>'+escape(t.arm)+' · 120 s';
                     Ext.Msg.confirm(t.arm+' · '+t.replace,html,answer=>{
                         if(answer!=='yes'){apply.setDisabled(!valid());return;}
                         if(!current()||!valid()||dialog.destroyed) return warn(t.changed);

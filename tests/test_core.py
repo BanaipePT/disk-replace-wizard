@@ -106,7 +106,7 @@ class Wizard(unittest.TestCase):
         replace(sys,'stdout',io.StringIO())
         self.answer=replace(__import__('builtins'),'input',return_value='DEMONEW0003')
 
-    def command(self,*a,write=False):
+    def command(self,*a,write=False,watch=None):
         if write: self.writes.append(a)
         self.hook(*a)
         if a[:2]==('zpool','list'): return 'rpool'

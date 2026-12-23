@@ -14,15 +14,15 @@ VERSION = 1
 TERMINAL = {'COMPLETE', 'CANCELLED'}
 EDGES = {
     'PREPARED': {'GPT_WRITING','REPLACE_SUBMITTING','CANCELLED'},
-    'GPT_WRITING': {'GPT_VERIFIED'},
+    'GPT_WRITING': {'GPT_VERIFIED','CANCELLED'},
     'GPT_VERIFIED': {'REPLACE_SUBMITTING'},
-    'REPLACE_SUBMITTING': {'RESILVERING','ZFS_VERIFIED'},
+    'REPLACE_SUBMITTING': {'RESILVERING','ZFS_VERIFIED','GPT_VERIFIED','CANCELLED'},
     'RESILVERING': {'ZFS_VERIFIED'},
     'ZFS_VERIFIED': {'BOOT_PENDING','COMPLETE'},
     'BOOT_PENDING': {'ESP_FORMATTING'},
-    'ESP_FORMATTING': {'ESP_FORMATTED'},
+    'ESP_FORMATTING': {'ESP_FORMATTED','BOOT_PENDING'},
     'ESP_FORMATTED': {'BOOT_INITIALIZING'},
-    'BOOT_INITIALIZING': {'BOOT_INITIALIZING','COMPLETE'},
+    'BOOT_INITIALIZING': {'BOOT_INITIALIZING','COMPLETE','ESP_FORMATTED'},
 }
 
 class JournalError(RuntimeError):
@@ -149,4 +149,4 @@ def lab_enabled(base):
     if not marker.exists():
         return False
     validate(marker)
-    return marker.read_bytes()==b'v0.5.0-beta\n'
+    return marker.read_bytes()==b'v0.6.0-beta\n'

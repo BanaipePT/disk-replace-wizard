@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="pt-PT"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Disk Replace Wizard · APT beta</title>
+<style>
+:root{color-scheme:light dark;font:17px/1.6 system-ui,sans-serif}
+body{max-width:48rem;margin:6vh auto;padding:0 1.4rem}
+h1,h2{line-height:1.15}h1{font-size:clamp(2rem,7vw,3rem);margin:.35em 0}
+header{border-top:5px solid #e77817;padding-top:1.2rem}small{font-weight:650;letter-spacing:.08em}
+pre{padding:1rem;background:#8189951c;overflow:auto;border:1px solid #81899555;border-radius:6px}
+code{overflow-wrap:anywhere}a{color:inherit;text-underline-offset:.2em}
+aside{padding-left:1rem;border-left:4px solid #e77817}
+</style>
+<header><small>PROXMOX VE · ZFS · AMD64</small><h1>Disk Replace Wizard</h1></header>
+<aside><strong>Canal beta · apenas para laboratório.</strong> A extensão começa em modo de leitura. As atualizações podem reiniciar serviços de gestão. Conclui as operações de disco antes de atualizar.</aside>
+<h2>Repositório APT assinado</h2>
+<p>Obtém a <a href="apt/archive.gpg">chave pública</a> e compara a impressão digital com uma referência independente antes da primeira instalação.</p>
+<pre>95F8 94A1 FDBB 5F99 E57C  7C7E 193D 1E4D 39B5 B36D</pre>
+<p>Segue o <a href="https://github.com/BanaipePT/disk-replace-wizard/blob/main/GUIDE.pt-PT.md">guia de instalação</a> para configurar a chave apenas para esta origem.</p>
+<h2>Depois de configurar a origem</h2>
+<pre>apt update
+apt-cache policy disk-replace-wizard
+apt install disk-replace-wizard</pre>
+<p><a href="https://github.com/BanaipePT/disk-replace-wizard/releases">Versões e assinaturas</a> · <a href="https://github.com/BanaipePT/disk-replace-wizard">Código e testes</a></p>
+</html>
