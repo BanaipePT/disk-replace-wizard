@@ -46,7 +46,7 @@ class Distribution(unittest.TestCase):
         workflow = (ROOT / '.github/workflows/build.yml').read_text()
         for rule in ("github.event_name == 'push'", "github.ref == 'refs/tags/v1.0.0-beta'",
                      'github.event.repository.private == false', 'github.event.repository.fork == false',
-                     'needs: build', '--verify-tag', '--prerelease'):
+                     'needs: [build, firmware]', '--verify-tag', '--prerelease'):
             self.assertIn(rule, workflow)
         self.assertNotIn('pull_request_target', workflow)
         self.assertEqual(workflow.count('contents: write'), 1)

@@ -30,7 +30,10 @@ mode=BIOS
 if [ -d /sys/firmware/efi ]; then
     mode=EFI
     /busybox mount -t efivarfs efivarfs /sys/firmware/efi/efivars
-    if [ "$(/busybox od -An -tu1 -j4 -N1 /sys/firmware/efi/efivars/SecureBoot-* | /busybox tr -d ' ')" = 1 ]; then mode=SECURE; fi
+    /busybox dmesg | /busybox grep -i 'secure boot'
+    if /busybox dmesg | /busybox grep -qiE 'secureboot: Secure boot enabled|efi: Secure boot enabled'; then
+        mode=SECURE
+    fi
 fi
 echo "DRW-LINUX-OK-$mode"
 /busybox poweroff -f
