@@ -131,7 +131,7 @@ def read(operation):
 def records():
     check_root()
     for path in ROOT.iterdir():
-        if path.name in ('schema','active','apt-detached','detached','installing') or path.name.startswith('.pending-'):
+        if path.name in ('schema','active') or path.name.startswith('.pending-'):
             continue
         require(path.suffix=='.json')
         yield read(path.stem)

@@ -215,7 +215,7 @@ def enable():
     probe()
     flags={name:service_flags(name) for name in SERVICES}
     made=[]
-    transaction=ledger.ROOT/'installing'
+    transaction=maintenance_root()/'installing'
     ledger.atomic(transaction,b'1\n')
     try:
         for name in SERVICES:
@@ -237,7 +237,7 @@ def enable():
         restart()
         live_check()
         transaction.unlink()
-        ledger.sync_dir(ledger.ROOT)
+        ledger.sync_dir(maintenance_root())
     except BaseException:
         if made:
             remove_files(made)
@@ -297,17 +297,26 @@ def set_disabled(value):
     ledger.sync_dir(DISABLED.parent)
 
 
+def maintenance_root():
+    # Keep package metadata out of the storage journal understood by older readers.
+    folder=ledger.ROOT.with_name('disk-replace-wizard-maintenance')
+    folder.mkdir(mode=0o700,exist_ok=True)
+    ledger.validate(folder,True)
+    ledger.sync_dir(folder.parent)
+    return folder
+
+
 def package(action):
     # Old prerm has already detached the integration on 0.6/0.7 migrations.
     # Abort hooks must not interfere with a writer that vetoed maintenance.
-    waiting=ledger.ROOT/('apt-detached' if action.startswith('apt-') else 'detached')
+    waiting=maintenance_root()/('apt-detached' if action.startswith('apt-') else 'detached')
     # Migrate the previous package's pre-upgrade notification.
     for name in ('apt-detached','detached'):
         old=STATE/name
         if old.exists():
             ledger.validate(old)
             require(old.read_bytes()==b'1','Invalid legacy maintenance marker')
-            ledger.atomic(ledger.ROOT/name,b'1')
+            ledger.atomic(maintenance_root()/name,b'1')
             old.unlink()
     if action.endswith('-restore') and not waiting.exists():
         return
@@ -322,7 +331,7 @@ def package(action):
                 ledger.atomic(waiting,b'1')
             disable()
             return
-        if action=='package-configure' and (ledger.ROOT/'apt-detached').exists():
+        if action=='package-configure' and (maintenance_root()/'apt-detached').exists():
             # APT may configure the UI toolkit after this package.
             waiting.unlink(missing_ok=True)
             return
@@ -345,14 +354,14 @@ def package(action):
             else:
                 print('Disk Replace Wizard enabled (read-only)')
         waiting.unlink(missing_ok=True)
-        ledger.sync_dir(ledger.ROOT)
+        ledger.sync_dir(maintenance_root())
 
 
 def restore_integration():
     ledger.check_root()
     require(run('dpkg-query','-W','-f=${Status}','disk-replace-wizard')=='install ok installed',
             'Incomplete package transaction. Complete dpkg configuration first.')
-    markers=[ledger.ROOT/x for x in ('installing','apt-detached','detached') if (ledger.ROOT/x).exists()]
+    markers=[maintenance_root()/x for x in ('installing','apt-detached','detached') if (maintenance_root()/x).exists()]
     if not markers:
         return
     with maintenance():
@@ -365,7 +374,7 @@ def restore_integration():
         if not disabled():
             enable()
         for path in markers: path.unlink(missing_ok=True)
-        ledger.sync_dir(ledger.ROOT)
+        ledger.sync_dir(maintenance_root())
 
 
 def export_records():

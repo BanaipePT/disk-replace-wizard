@@ -25,6 +25,22 @@ import sys
 import replacement as backend
 base=Path(sys.argv[1])
 print(backend.verify_gpt(str(base/'target.img')))
+import re
+source=str(base/'source.img')
+empty=base/'unused.img'
+with empty.open('wb') as out:out.truncate(384*1024**2)
+template={'source':[{'log-sec':512}],'source_parts':[],'source_gpt':[]}
+for n in (1,2,3):
+    report=backend.run('sgdisk','--info='+str(n),source)
+    get=lambda name:re.search('^'+name+': ([^ ]+)',report,re.M)[1].splitlines()[0]
+    start=int(get('First sector'))
+    template['source_gpt'].append((start,(int(get('Last sector'))-start+1)*512,get('Partition GUID code')))
+    template['source_parts'].append(get('Partition unique GUID'))
+backend.template_guard(source,str(empty),template)
+backend.run('mkfs.fat','--offset=4096','-F','32',str(empty),'65536')
+try:backend.template_guard(source,str(empty),template)
+except backend.Stop:pass
+else:raise AssertionError('Residual FAT signature accepted')
 esp=str(base/'esp.img')
 backend.BOOT_DIR=base
 # Only the machine's ZFS-root query is simulated.

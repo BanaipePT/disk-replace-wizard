@@ -168,7 +168,7 @@ test "$(cat /tmp/restarts)" = $'vendor\nwizard'
 test ! -e /run/disk-replace-wizard/apt-detached
 test ! -e /run/disk-replace-wizard/detached
 active
-test ! -e /var/lib/disk-replace-wizard/apt-detached
+test ! -e /var/lib/disk-replace-wizard-maintenance/apt-detached
 "$ctl" apt-detach
 rm -f /run/disk-replace-wizard/route-*
 "$ctl" restore-integration

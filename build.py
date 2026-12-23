@@ -56,6 +56,9 @@ esac
         write('DEBIAN/postrm','''#!/bin/sh
 set -eu
 if [ -d /run/systemd/system ]; then systemctl daemon-reload; fi
+if [ "$1" = remove ] || [ "$1" = purge ]; then
+    rm -f /var/lib/disk-replace-wizard-maintenance/detached /var/lib/disk-replace-wizard-maintenance/apt-detached /var/lib/disk-replace-wizard-maintenance/installing
+fi
 if [ "$1" = purge ]; then rm -f /etc/disk-replace-wizard.disabled; fi
 ''',0o755)
         for name in ('DiskReplaceWizard.pm','api.pl','replacement.py','drw_ledger.py','boot_safety.py','writer_guard.py','install.py','locales.json','ui.js'):

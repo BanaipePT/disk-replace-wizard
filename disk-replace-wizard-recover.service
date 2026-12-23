@@ -1,8 +1,8 @@
 [Unit]
 Description=Reconcile interrupted Disk Replace Wizard integration
 After=pve-cluster.service pvedaemon.service pveproxy.service
-ConditionPathExistsGlob=|/var/lib/disk-replace-wizard/*detached
-ConditionPathExists=|/var/lib/disk-replace-wizard/installing
+ConditionPathExistsGlob=|/var/lib/disk-replace-wizard-maintenance/*detached
+ConditionPathExists=|/var/lib/disk-replace-wizard-maintenance/installing
 
 [Service]
 Type=oneshot

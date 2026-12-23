@@ -59,6 +59,7 @@ class Wizard(unittest.TestCase):
         z.ledger.initialize()
         self.real_lab=z.ledger.lab_enabled
         replace(z.ledger,'lab_enabled',return_value=True)
+        replace(z,'template_guard')
         replace(z,'verify_initramfs')
         replace(z,'writer_command',side_effect=lambda r,args:args)
         replace(z,'esp_backup',return_value=dict(esp_scope=[],esp_backups={}))

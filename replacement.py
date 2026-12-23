@@ -469,7 +469,14 @@ def binding(d,path,links):
 
 
 def check_binding(f,d,path,links):
-    check(f.get('bindings',{}).get(path)==binding(d,path,links),'Partição protegida alterada.')
+    current=binding(d,path,links)
+    if 'bindings' not in f and f['profile']=='boot':
+        # Read-only migration of a boot receipt created by v1.0.
+        check(path==f['topology']['peers'][0]['path'] and current[0]==f['source_ptuuid']
+              and current[1]==f['source_parts'][2] and current[2:5]==f['source_gpt'][2]
+              and current[6]=='zfs_member','Histórico de origem incompatível.')
+        return
+    check(f.get('bindings',{}).get(path)==current,'Partição protegida alterada.')
 
 
 def same_origin(f,disks,links):
@@ -1142,6 +1149,25 @@ def write_step(r,phase,path,args,validate,part=None,**facts):
         raise
 
 
+def template_guard(src, dest, f):
+    # lsblk START uses 512-byte units. sgdisk reports logical sectors.
+    sector=f['source'][0]['log-sec']
+    for number,(start,size,kind) in enumerate(f['source_gpt'],1):
+        info=run('sgdisk','--info='+str(number),src)
+        match=re.search(r'(?im)^Partition unique GUID: ([0-9a-f-]+)$',info)
+        check(match and match[1].casefold()==f['source_parts'][number-1].casefold()
+              and re.search(r'(?im)^Partition GUID code: '+re.escape(kind)+r'\b',info)
+              and re.search(r'(?m)^Attribute flags: 0{16}$',info)
+              and re.search(r'(?m)^First sector: '+str(start*512//sector)+r'\b',info)
+              and re.search(r'(?m)^Last sector: '+str((start*512+size)//sector-1)+r'\b',info),
+              'Atributos GPT ou geometria de origem divergentes.')
+        # Probe each future partition before placing any table on the media.
+        probe=subprocess.run(['blkid','-p','-O',str(start*512),'-S',str(size),'-o','export',dest],
+                             env=ENV,capture_output=True,timeout=25,stdin=subprocess.DEVNULL)
+        check(probe.returncode==2 and not probe.stdout and not probe.stderr,
+              'Assinatura ou leitura incerta no destino.')
+
+
 def verify_gpt(dest):
     report=run('sgdisk','--verify',dest)
     # Alignment notes can precede the summary on otherwise valid GPT layouts.
@@ -1218,9 +1244,11 @@ def execute(p,token):
             src=t['peers'][0]['path'].removesuffix('-part3')
             check(os.path.realpath(src)=='/dev/'+f['source'][0]['kname'],'Origem divergente.')
             verify_gpt(src)
+            template_guard(src,dest,f)
             validate()
             run('sgdisk','--backup='+backup,src)
             verify_gpt(src)
+            template_guard(src,dest,f)
             validate()
             r=ledger.start(p,WORKER)
             relocate=('--move-second-header',) if f['device']['size']>f['source'][0]['size'] else ()

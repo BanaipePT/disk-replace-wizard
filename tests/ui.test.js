@@ -317,3 +317,21 @@ for(const op of ['attest','recheck']){
         assert.equal(s.requests.at(-1).params.proof,proof);
     });
 }
+for (const op of ['close','renew']) {
+    test(op+' uses a dedicated receipt and never posts a disk write',()=>{
+        const s=setup();s.statusBtn.handler();
+        const proof='d'.repeat(48);
+        const phase=op==='renew'?'BOOT_VERIFIED':'GPT_WRITING';
+        const phrase=op.toUpperCase()+' '+target;
+        s.reply({lang:'pt',node:'lab-01',pool:'rpool',status:'',ready:false,readonly:true,token,target,source:old,
+            adminAction:op,pending:op==='close',phase,adminProof:proof,phrase,keep:good});
+        const go=s.button(op==='close'?s.t.close+' · '+s.t.check:s.t.refresh+' · '+s.t.bootTest);
+        assert.equal(go.disabled,true);
+        for(const [id,value] of [['bootSource',old],['bootTarget',target],['bootConfirm',phrase]])
+            s.handles.find(x=>x.itemId===id).setValue(value);
+        s.find('Checkbox').setValue(true);
+        assert.equal(go.disabled,false);go.handler();go.handler();
+        assert.deepEqual(s.requests.map(x=>x.params.op),['status',op]);
+        assert.equal(s.requests.at(-1).params.proof,proof);
+    });
+}
