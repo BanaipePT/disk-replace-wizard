@@ -49,7 +49,8 @@ from pathlib import Path
 action,*opts=sys.argv[1:]
 pid=Path('/run/mock-pid')
 if action=='show':
-    if '--property=MainPID' in opts: print(pid.read_text())
+    if '--property=InvocationID' in opts: print('a'*32)
+    elif '--property=MainPID' in opts: print(pid.read_text())
     else: print('argv[]=/usr/bin/'+opts[0].split('.')[0]+' start ;')
 elif action=='is-active': print('active')
 elif action=='restart' and opts[0]=='pveproxy.service':
@@ -60,6 +61,8 @@ elif action=='restart' and opts[0]=='pveproxy.service':
     with open('/tmp/restarts','a') as log:
         print('wizard' if enabled else 'vendor',file=log)
     if enabled:
+        for name in ('pveproxy','pvedaemon'):
+            Path('/run/disk-replace-wizard/route-'+name+'-'+'a'*32).write_text('diskreplacewizard\n')
         subprocess.run(['/usr/sbin/disk-replace-wizard-plugin','render'],check=True)
         dst=Path('/run/proxy/usr/share/pve-manager/js')
         dst.mkdir(parents=True,exist_ok=True)
@@ -98,7 +101,7 @@ rm /run/disk-replace-wizard/test.boot
 : > /tmp/restarts
 # No plugin commands between the legacy package and apt-get upgrade.
 apt-get -y upgrade
-version 1.0.0~beta
+version 1.1.0~beta
 test "$(cat /tmp/restarts)" = $'vendor\nwizard'
 active
 # A toolkit-only transaction must restore the overlay without running wizard postinst.
@@ -135,28 +138,28 @@ active
 apt-get -y remove "$pkg"
 apt-get -y install "$pkg=0.8.0~beta"
 apt-get -y upgrade
-version 1.0.0~beta
+version 1.1.0~beta
 active
 apt-get -y remove "$pkg"
 # The toolkit v1 is still installed. Add manager v1 and the previous signed
 # wizard, then upgrade all three together using only apt-get upgrade.
 sed -i 's/^Package:.*/Package: pve-manager/' /tmp/toolkit/DEBIAN/control
 dpkg-deb --build /tmp/toolkit /tmp/pve-manager_1_all.deb
-apt-get -y install /tmp/pve-manager_1_all.deb "$pkg=0.9.0~beta"
+apt-get -y install /tmp/pve-manager_1_all.deb "$pkg=1.0.0~beta"
 active
 "$ctl" enable --lab-writes
 echo 'deb [signed-by=/repo/archive.gpg] file:/repo/fixtures ./' > /tmp/sources/fixtures.list
 apt-get update
 touch /run/disk-replace-wizard/test.boot
 if apt-get -y upgrade; then echo 'Mixed pending veto failed'; exit 1; fi
-version 0.9.0~beta
+version 1.0.0~beta
 for name in pve-manager proxmox-widget-toolkit; do
     test "$(dpkg-query -W -f='${Version}' "$name")" = 1
 done
 rm /run/disk-replace-wizard/test.boot
 : > /tmp/restarts
 apt-get -y upgrade
-version 1.0.0~beta
+version 1.1.0~beta
 for name in pve-manager proxmox-widget-toolkit; do
     test "$(dpkg-query -W -f='${Version}' "$name")" = 2
 done
@@ -164,19 +167,24 @@ test "$(cat /tmp/restarts)" = $'vendor\nwizard'
 test ! -e /run/disk-replace-wizard/apt-detached
 test ! -e /run/disk-replace-wizard/detached
 active
+test ! -e /var/lib/disk-replace-wizard/apt-detached
+"$ctl" apt-detach
+rm -f /run/disk-replace-wizard/route-*
+"$ctl" restore-integration
+active
 echo 'Combined manager, toolkit and wizard upgrade passed'
 apt-get -y remove "$pkg"
-apt-get -y install "$pkg=0.9.0~beta"
+apt-get -y install "$pkg=1.0.0~beta"
 "$ctl" disable
 apt-get -y upgrade
-version 1.0.0~beta
+version 1.1.0~beta
 "$ctl" status |grep 'Wizard · disabled'
 "$ctl" enable
 apt-get -y remove "$pkg"
 touch /etc/disk-replace-wizard.disabled
 apt-get -y install "$pkg=0.6.0~beta"
 apt-get -y upgrade
-version 1.0.0~beta
+version 1.1.0~beta
 "$ctl" status |grep 'Wizard · disabled'
 sha256sum -c /tmp/original
 echo 'Signed APT upgrade, pending veto, disabled state, read-only reset, removal and fresh activation passed'

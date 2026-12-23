@@ -9,7 +9,8 @@ sgdisk -n 1:2048:+1M -t 1:ef02 -n 2:0:+64M -t 2:ef00 -n 3:0:0 -t 3:bf01 "$tmp/so
 truncate -s 256M "$tmp/control.img"
 sha256sum "$tmp/source.img" "$tmp/control.img" > "$tmp/untouched"
 sgdisk --backup="$tmp/template.gpt" "$tmp/source.img"
-sgdisk --load-backup="$tmp/template.gpt" --randomize-guids "$tmp/target.img"
+truncate -s 384M "$tmp/target.img"
+sgdisk --load-backup="$tmp/template.gpt" --move-second-header --randomize-guids "$tmp/target.img"
 for idx in 1 2 3; do
     get_id() { LC_ALL=C sgdisk -i "$idx" "$1" | awk '/Partition unique GUID:/ {print $4}'; }
     original=$(get_id "$tmp/source.img")
@@ -55,9 +56,9 @@ for name in ('EFI/proxmox/grubx64.efi','EFI/proxmox/shimx64.efi','EFI/systemd/sy
 for name in ('vmlinuz-test','initrd.img-test'):
     data=name.encode()+bytes(range(256))*1024
     (base/name).write_bytes(data)
-    for folder in ('','EFI/proxmox/test/'):
+    for folder in ('EFI/proxmox/test/',):
         put(folder+name,data)
-put('grub/grub.cfg',b'menuentry "PVE" {\n linux /vmlinuz-test root=ZFS=lab/ROOT/node\n initrd /initrd.img-test\n}\n')
+put('grub/grub.cfg',b'menuentry "PVE" {\n linux /EFI/proxmox/test/vmlinuz-test root=ZFS=lab/ROOT/node\n initrd /EFI/proxmox/test/initrd.img-test\n}\n')
 put('loader/loader.conf',b'default proxmox-*\n')
 put('loader/entries/proxmox-test.conf',b'linux /EFI/proxmox/test/vmlinuz-test\ninitrd /EFI/proxmox/test/initrd.img-test\noptions root=ZFS=lab/ROOT/node\n')
 import shutil
@@ -77,7 +78,7 @@ for mode,loader in [('UEFI','systemd-boot'),('UEFI','GRUB'),('BIOS','GRUB')]:
     cfg=dict(mode=mode,loader=loader,secure=mode=='UEFI' and loader=='GRUB',uuid='CAFE-0101',versions={'CAFE-0101':['test']})
     f=dict(boot=cfg,root_dataset='lab/ROOT/node',topology=dict(pool='lab'))
     backend.verify_files(esp,f)
-    name=('' if loader=='GRUB' else 'EFI/proxmox/test/')+'initrd.img-test'
+    name='EFI/proxmox/test/'+'initrd.img-test'
     original=(base/'initrd.img-test').read_bytes()
     for bad in (original[:-1],b'X'+original[1:],b'',original+b'X'):
         put(name,bad)

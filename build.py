@@ -17,12 +17,13 @@ def create(out):
             p.write_bytes(data if isinstance(data,bytes) else data.encode())
             p.chmod(mode)
         write('DEBIAN/control','''Package: disk-replace-wizard
-Version: 1.0.0~beta
+Version: 1.1.0~beta
 Architecture: all
 Section: admin
 Priority: optional
 Maintainer: Local Build <maintainer@example.invalid>
 Depends: pve-manager, python3 (>= 3.10), zfsutils-linux, gdisk, dosfstools, mtools, util-linux, udev, systemd, perl
+Recommends: efibootmgr, sbsigntool, initramfs-tools-core
 Description: Disk replacement wizard for Proxmox VE (evaluation)
  Server-side UI overlay and API. Automatically enabled read-only on compatible nodes.
 ''')
@@ -55,14 +56,24 @@ esac
         write('DEBIAN/postrm','''#!/bin/sh
 set -eu
 if [ -d /run/systemd/system ]; then systemctl daemon-reload; fi
+if [ "$1" = purge ]; then rm -f /etc/disk-replace-wizard.disabled; fi
 ''',0o755)
-        for name in ('DiskReplaceWizard.pm','api.pl','replacement.py','drw_ledger.py','boot_safety.py','install.py','locales.json','ui.js'):
+        for name in ('DiskReplaceWizard.pm','api.pl','replacement.py','drw_ledger.py','boot_safety.py','writer_guard.py','install.py','locales.json','ui.js'):
             write('usr/lib/disk-replace-wizard/'+name,(HERE/name).read_bytes())
         write('usr/lib/systemd/system/disk-replace-wizard-render.service',(HERE/'disk-replace-wizard-render.service').read_bytes())
         for suffix in ('timer','service'):
             unit='disk-replace-wizard-export.'+suffix
             write('usr/lib/systemd/system/'+unit,(HERE/unit).read_bytes())
         write('usr/lib/disk-replace-wizard/apt-maint',(HERE/'packaging/apt-maint').read_bytes(),0o755)
+        import json
+        directory=base/'usr/lib/disk-replace-wizard'
+        write('usr/lib/disk-replace-wizard/manifest.json',json.dumps({p.name:hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in directory.iterdir()},sort_keys=True))
+        unit='disk-replace-wizard-recover.service'
+        write('usr/lib/systemd/system/'+unit,(HERE/unit).read_bytes())
+        wants=base/'usr/lib/systemd/system/multi-user.target.wants'
+        wants.mkdir()
+        (wants/unit).symlink_to('../'+unit)
         write('etc/apt/apt.conf.d/85disk-replace-wizard',(HERE/'packaging/85disk-replace-wizard').read_bytes())
         for cmd,file in [('disk-replace-wizard-plugin','install.py'),('disk-replace-wizard','replacement.py')]:
             write('usr/sbin/'+cmd,'#!/bin/sh\nexec /usr/bin/python3 -I /usr/lib/disk-replace-wizard/'+file+' "$@"\n',0o755)

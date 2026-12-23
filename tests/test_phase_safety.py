@@ -211,7 +211,7 @@ class TaskMonitor(unittest.TestCase):
         proc.kill.assert_not_called()
 
     def test_real_child_with_temporary_file_lock(self):
-        with z.lock(),patch.object(z,'SAMPLE_SECONDS',0.02):
+        with z.lock(),patch.object(z,'SAMPLE_SECONDS',0.02),patch.object(z,'writer_command',side_effect=lambda r,args:args):
             script="""import fcntl,sys,time
 with open(sys.argv[1]) as f:
  try: fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
@@ -219,7 +219,7 @@ with open(sys.argv[1]) as f:
 time.sleep(.07)
 """
             self.assertEqual(z.run(sys.executable,'-I','-c',script,str(z.BASE/'lock'),
-                                   write=True,watch=(self.record['id'],1)),'locked')
+                                   write=True,watch=(self.record['id'],1,None)),'locked')
             self.assertFalse(z.watch_file(self.record['id']).exists())
 
 

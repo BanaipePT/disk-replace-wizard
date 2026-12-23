@@ -21,6 +21,10 @@ def grub_default(config, allowed):
     entries=re.findall(r'(?ms)^\s*menuentry\s+[^\n]*\{\s*$\n(.*?)^\s*\}\s*$',config)
     if len(entries)!=sum(bool(re.match(r'menuentry\b',x)) for x in lines) or index>=len(entries):
         return False
+    # Only plain, static menu entries. Never silently ignore a device selector,
+    # an indirect source, a shell command or a change to the GRUB root.
+    if any(not re.fullmatch(r'''(?:set\s+default=["']?\d+["']?|menuentry\s+["'][^"'{};$]+["']\s*\{|\}|(?:linux|linuxefi|initrd|initrdefi)\s+[^;&|$\\`{}<>]+)''',line) for line in lines):
+        return False
     body=entries[index]
     if re.search(r'(?m)^\s*(if|else|exit|return|halt|reboot|chainloader)\b',body):
         return False
@@ -42,7 +46,7 @@ def systemd_default(config, names, expected):
     return bool(matches) and matches<=expected and names==expected
 
 
-def bios(disk,part,check):
+def bios(disk,part,check,start=None):
     # Read only boot code, excluding the disk signature and partition table.
     with open(disk,'rb',buffering=0) as f:
         mbr=f.read(512)
@@ -50,12 +54,15 @@ def bios(disk,part,check):
         core=f.read(1024*1024)
     check(len(mbr)==512 and mbr[510:]==b'\x55\xaa' and b'GRUB' in mbr[:440],
           'GRUB MBR inválido.')
+    sector=int.from_bytes(mbr[92:100],'little')
+    check(mbr[0] in (0xeb,0xe9) and sector>0 and (start is None or start==sector)
+          and len(set(mbr[:440]))>=32,'Referência GRUB inválida.')
     check(len(core)>=4096 and len(set(core[:512]))>12 and len(set(core[512:4096]))>32,
           'GRUB EF02 inválido.')
     return hashlib.sha256(mbr[:440]+core).hexdigest()
 
 
-def nvram(report,partuuid,paths,check,require_current=False):
+def nvram(report,partuuid,paths,check,require_current=False,geometry=None):
     def field(name):
         hits=re.findall(r'(?im)^'+name+r':\s*([a-f0-9,]+)[ \t]*$',report)
         check(len(hits)<=1,'UEFI ambíguo.')
@@ -69,6 +76,9 @@ def nvram(report,partuuid,paths,check,require_current=False):
         if match:
             number,guid,path=match.groups()
             check(number.upper() not in entries,'UEFI duplicada.')
+            if geometry and guid.lower()==partuuid.lower():
+                hd=re.search(r'(?i)HD\((\d+),GPT,[a-f0-9-]+,(0x[0-9a-f]+|[0-9]+),(0x[0-9a-f]+|[0-9]+)\)',line)
+                check(hd and tuple(int(x,0) for x in hd.groups())==geometry,'Geometria EFI divergente.')
             entries[number.upper()]=(guid.lower(),path.replace('\\','/').lower())
     expected={(partuuid.lower(),p.lower()) for p in paths}
     valid=[n for n in order if entries.get(n) in expected]

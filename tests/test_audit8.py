@@ -32,7 +32,7 @@ class Packaging(unittest.TestCase):
 
     def test_upgrade_active_resets_plans_and_lab(self):
         i.package('package-configure')
-        i.ledger.atomic(i.STATE/'lab-writes',b'v1.0.0-beta\n')
+        i.ledger.atomic(i.STATE/'lab-writes',b'v1.1.0-beta\n')
         (i.STATE/('1'*48+'.web')).touch()
         i.package('package-detach')
         self.assertFalse(any(i.installed(n) for n in i.SERVICES))
@@ -145,9 +145,10 @@ class Storage(unittest.TestCase):
         import subprocess,sys
         script="""
 import replacement as z,resource,sys
+z.writer_command=lambda r,args:args
 resource.setrlimit(resource.RLIMIT_NOFILE,(5,5))
 try:
-    z.run(sys.executable,'-c','pass',write=True,watch=('c'*32,1))
+    z.run(sys.executable,'-c','pass',write=True,watch=('c'*32,1,None))
 except z.NotLaunched as exc:
     assert exc.__cause__.errno==z.errno.EMFILE
 else:

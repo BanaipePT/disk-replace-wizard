@@ -24,7 +24,7 @@ sub register_route {
             additionalProperties => 0,
             properties => {
                 node => PVE::JSONSchema::get_standard_option('pve-node'),
-                op => { type=>'string', enum=>[qw(inventory plan authorize apply status boot attest recheck)] },
+                op => { type=>'string', enum=>[qw(inventory plan authorize apply status boot attest recheck renew close)] },
                 %props,
             },
         },
@@ -52,7 +52,7 @@ sub register_route {
                 die ($err || "Disk Replace Wizard failed\n") unless $ok;
                 return $out;
             };
-            if ($p->{op} eq 'apply' || $p->{op} eq 'boot' || $p->{op} eq 'attest' || $p->{op} eq 'recheck') {
+            if ($p->{op} eq 'apply' || $p->{op} eq 'boot' || $p->{op} eq 'attest' || $p->{op} eq 'recheck' || $p->{op} eq 'renew' || $p->{op} eq 'close') {
                 return $rpc->fork_worker('diskreplacewizard',undef,$user,sub { $exec->(1,$_[0]); });
             }
             return $exec->(0);

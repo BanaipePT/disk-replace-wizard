@@ -134,7 +134,7 @@ test('language changes on open dialog',()=>{
 test('transport timeout cannot resubmit',()=>{
     const s=setup();s.prepare();s.authorize();const b=s.button(s.t.execute);
     b.handler();s.approve();s.state.confirm('yes');s.requests[3].failure({statusText:'Timeout'});s.authorize();b.handler();
-    assert.equal(s.requests.length,4);assert.equal(b.disabled,true);
+    assert.deepEqual(s.requests.map(x=>x.params.op),['inventory','plan','authorize','apply','status']);assert.equal(b.disabled,true);
 });
 test('invalid API JSON',()=>{
     const s=setup();s.btn.handler();s.requests[0].success({result:{data:'not json'}});

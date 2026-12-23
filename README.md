@@ -3,7 +3,7 @@
   <h1>Disk Replace Wizard</h1>
   <p>Inspect a failed ZFS member, confirm the replacement disk and follow recovery from the Proxmox VE web interface.</p>
   <a href="https://github.com/BanaipePT/disk-replace-wizard/actions/workflows/build.yml"><img alt="Build and test" src="https://github.com/BanaipePT/disk-replace-wizard/actions/workflows/build.yml/badge.svg?branch=main"></a>
-  <p><a href="https://github.com/BanaipePT/disk-replace-wizard/releases/tag/v1.0.0-beta">Download v1.0.0-beta</a> · <a href="GUIDE.pt-PT.md">Guia em português</a> · <a href="#troubleshooting">Troubleshooting</a> · <a href="LICENSE">0BSD</a></p>
+  <p><a href="https://github.com/BanaipePT/disk-replace-wizard/releases/tag/v1.1.0-beta">Download v1.1.0-beta</a> · <a href="GUIDE.pt-PT.md">Guia em português</a> · <a href="#troubleshooting">Troubleshooting</a> · <a href="LICENSE">0BSD</a></p>
 </div>
 
 > [!WARNING]
@@ -67,16 +67,16 @@ The APT channel retains the original 0.6.0~beta, 0.7.0~beta, 0.8.0~beta and 0.9.
 
 #### Manual installation from a signed release
 
-The [pre-release](https://github.com/BanaipePT/disk-replace-wizard/releases/tag/v1.0.0-beta) provides the signed Debian archive, detached signatures, manifest, and two public keys. The APT key is persistent. A separate one-time signing key authenticates the release. Use an independently verified release fingerprint and a trusted copy of the verification script. Alternatively verify the GitHub build attestation with a recent GitHub CLI before transferring the verified binary. Local builds from `scripts/package.sh` are unsigned.
+The [pre-release](https://github.com/BanaipePT/disk-replace-wizard/releases/tag/v1.1.0-beta) provides the signed Debian archive, detached signatures, manifest, and two public keys. The APT key is persistent. A separate one-time signing key authenticates the release. Use an independently verified release fingerprint and a trusted copy of the verification script. Alternatively verify the GitHub build attestation with a recent GitHub CLI before transferring the verified binary. Local builds from `scripts/package.sh` are unsigned.
 
 ```bash
-gh release download v1.0.0-beta -R BanaipePT/disk-replace-wizard -D verified
+gh release download v1.1.0-beta -R BanaipePT/disk-replace-wizard -D verified
 cd verified
-gh attestation verify disk-replace-wizard_1.0.0-beta_all.deb -R BanaipePT/disk-replace-wizard --source-ref refs/tags/v1.0.0-beta
+gh attestation verify disk-replace-wizard_1.1.0-beta_all.deb -R BanaipePT/disk-replace-wizard --source-ref refs/tags/v1.1.0-beta
 bash ../scripts/verify-release.sh "$TRUSTED_RELEASE_FINGERPRINT"
 ```
 
-On the node, review `dpkg-deb --info ./disk-replace-wizard_1.0.0-beta_all.deb` and install the verified file with `apt install ./disk-replace-wizard_1.0.0-beta_all.deb`.
+On the node, review `dpkg-deb --info ./disk-replace-wizard_1.1.0-beta_all.deb` and install the verified file with `apt install ./disk-replace-wizard_1.1.0-beta_all.deb`.
 
 ### 3. Check the interface
 
@@ -213,7 +213,7 @@ bash scripts/package.sh &&
 (cd dist && sha256sum -c SHA256SUMS)
 ```
 
-The [workflow](.github/workflows/build.yml) tests the main branch and pull requests, then builds and inspects the package. The badge tracks the main branch. A push of the exact beta tag to the original public repository publishes the verified package and checksum as a pre-release. Only the approved tag can use the archive signing environment. See [release operations](docs/PUBLISHING.md). The internal Debian version `1.0.0~beta` sorts before the stable version.
+The [workflow](.github/workflows/build.yml) tests the main branch and pull requests, then builds and inspects the package. The badge tracks the main branch. A push of the exact beta tag to the original public repository publishes the verified package and checksum as a pre-release. Only the approved tag can use the archive signing environment. See [release operations](docs/PUBLISHING.md). The internal Debian version `1.1.0~beta` sorts before the stable version.
 
 ## License and branding
 

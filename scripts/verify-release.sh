@@ -4,7 +4,7 @@ set -euo pipefail
 export LC_ALL=C
 expected=${1:?Supply the independently verified OpenPGP fingerprint}
 [[ "$expected" =~ ^[0-9A-F]{40}$ ]] || exit 1
-deb=disk-replace-wizard_1.0.0-beta_all.deb
+deb=disk-replace-wizard_1.1.0-beta_all.deb
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 export GNUPGHOME="$tmp"
@@ -24,5 +24,5 @@ ar p "$deb" debian-binary control.tar.xz data.tar.xz > "$tmp/payload"
 ar p "$deb" _gpgorigin > "$tmp/origin"
 verify_signature "$tmp/origin" "$tmp/payload"
 [[ $(dpkg-deb -f "$deb" Package) == disk-replace-wizard ]]
-[[ $(dpkg-deb -f "$deb" Version) == '1.0.0~beta' ]]
+[[ $(dpkg-deb -f "$deb" Version) == '1.1.0~beta' ]]
 echo "Verified $deb ($actual)"

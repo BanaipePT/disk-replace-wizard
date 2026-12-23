@@ -49,7 +49,10 @@ def put(p,b):
     with tempfile.NamedTemporaryFile(dir=p.parent,delete=False) as tmp:
         tmp.write(b)
         os.fchmod(tmp.fileno(),0o644)
+        tmp.flush()
+        os.fsync(tmp.fileno())
     os.replace(tmp.name,p)
+    ledger.sync_dir(p.parent)
 
 
 def bundle():
@@ -151,9 +154,16 @@ def probe():
     require(HERE==ROOT,'Install the .deb package first')
     for name in ('pveversion','zpool','lsblk','wipefs','findmnt','sgdisk','fsck.fat','mdir','mtype','blockdev','udevadm','proxmox-boot-tool','pvesh','systemctl'):
         require(shutil.which(name,path=ENV['PATH']),name)
-    for path in (ROOT,ROOT/'DiskReplaceWizard.pm',ROOT/'api.pl',ROOT/'replacement.py',ROOT/'drw_ledger.py',ROOT/'ui.js',ROOT/'locales.json'):
+    for path in (ROOT,ROOT/'DiskReplaceWizard.pm',ROOT/'api.pl',ROOT/'replacement.py',ROOT/'drw_ledger.py',ROOT/'boot_safety.py',ROOT/'writer_guard.py',ROOT/'install.py',ROOT/'apt-maint',ROOT/'ui.js',ROOT/'locales.json'):
         info=path.lstat()
         require(info.st_uid==0 and not info.st_mode & 0o022 and not stat.S_ISLNK(info.st_mode),str(path))
+    manifest=ROOT/'manifest.json'
+    st=manifest.lstat()
+    require(stat.S_ISREG(st.st_mode) and st.st_uid==0 and not st.st_mode & 0o022,'Unsafe manifest')
+    files=json.loads(manifest.read_text())
+    require(set(files)=={p.name for p in ROOT.iterdir() if p!=manifest},'Unexpected installation contents')
+    for name,digest in files.items():
+        require(hashlib.sha256((ROOT/name).read_bytes()).hexdigest()==digest,'Changed file '+name)
     flags=perl_flags(Path('/usr/bin/pvesh'))
     name=os.uname().nodename.split('.')[0]
     result=run('/usr/bin/perl',*flags,'-I/usr/lib/disk-replace-wizard','-MDiskReplaceWizard','/usr/bin/pvesh',
@@ -175,6 +185,10 @@ def live_check():
     for name in SERVICES:
         pid=run('systemctl','show',name+'.service','--property=MainPID','--value')
         require(pid.isdigit() and int(pid)>1,name+' PID')
+        invocation=run('systemctl','show',name+'.service','--property=InvocationID','--value')
+        require(re.fullmatch('[a-f0-9]{32}',invocation),'Invalid systemd invocation')
+        proof=STATE/('route-'+name+'-'+invocation)
+        require(not proof.is_symlink() and proof.read_bytes()==b'diskreplacewizard\n','Missing API runtime proof')
         if name=='pveproxy':
             visible=Path('/proc',pid,'root',str(JS).lstrip('/'))
             require(visible.read_bytes()==(RUNTIME/JS.name).read_bytes(),'Runtime UI missing')
@@ -187,6 +201,7 @@ def remove_files(names):
         if installed(name):
             p=unit_file(name)
             p.unlink()
+            ledger.sync_dir(p.parent)
             if not any(p.parent.iterdir()):
                 p.parent.rmdir()
 
@@ -200,20 +215,35 @@ def enable():
     probe()
     flags={name:service_flags(name) for name in SERVICES}
     made=[]
+    transaction=ledger.ROOT/'installing'
+    ledger.atomic(transaction,b'1\n')
     try:
         for name in SERVICES:
             p=unit_file(name)
             p.parent.mkdir(mode=0o755,parents=True,exist_ok=True)
-            with p.open('xb') as out:
+            # Link a fully synced inode without overwriting a third-party file.
+            with tempfile.NamedTemporaryFile(dir=p.parent,delete=False) as out:
+                temp=Path(out.name)
                 out.write(dropin(name,flags[name]))
+                os.fchmod(out.fileno(),0o644)
+                out.flush()
+                os.fsync(out.fileno())
+            try:
+                os.link(temp,p)
                 made.append(name)
+            finally:
+                temp.unlink(missing_ok=True)
+            ledger.sync_dir(p.parent)
         restart()
         live_check()
+        transaction.unlink()
+        ledger.sync_dir(ledger.ROOT)
     except BaseException:
         if made:
             remove_files(made)
             restart()
         clean_ui()
+        transaction.unlink(missing_ok=True)
         raise
 
 
@@ -235,6 +265,7 @@ def maintenance(recovery=False,emergency=False):
         if not emergency:
             require(not list(STATE.glob('*.boot')),'Legacy ESP pending. Complete boot first.')
             pending=ledger.active()
+            if pending: ledger.writer_idle(pending)
             require(recovery or pending is None,'Pending operation. Review status before maintenance.')
         yield
 
@@ -269,7 +300,15 @@ def set_disabled(value):
 def package(action):
     # Old prerm has already detached the integration on 0.6/0.7 migrations.
     # Abort hooks must not interfere with a writer that vetoed maintenance.
-    waiting=STATE/('apt-detached' if action.startswith('apt-') else 'detached')
+    waiting=ledger.ROOT/('apt-detached' if action.startswith('apt-') else 'detached')
+    # Migrate the previous package's pre-upgrade notification.
+    for name in ('apt-detached','detached'):
+        old=STATE/name
+        if old.exists():
+            ledger.validate(old)
+            require(old.read_bytes()==b'1','Invalid legacy maintenance marker')
+            ledger.atomic(ledger.ROOT/name,b'1')
+            old.unlink()
     if action.endswith('-restore') and not waiting.exists():
         return
     if action=='apt-detach' and not any(installed(n) for n in SERVICES):
@@ -283,7 +322,7 @@ def package(action):
                 ledger.atomic(waiting,b'1')
             disable()
             return
-        if action=='package-configure' and (STATE/'apt-detached').exists():
+        if action=='package-configure' and (ledger.ROOT/'apt-detached').exists():
             # APT may configure the UI toolkit after this package.
             waiting.unlink(missing_ok=True)
             return
@@ -306,6 +345,27 @@ def package(action):
             else:
                 print('Disk Replace Wizard enabled (read-only)')
         waiting.unlink(missing_ok=True)
+        ledger.sync_dir(ledger.ROOT)
+
+
+def restore_integration():
+    ledger.check_root()
+    require(run('dpkg-query','-W','-f=${Status}','disk-replace-wizard')=='install ok installed',
+            'Incomplete package transaction. Complete dpkg configuration first.')
+    markers=[ledger.ROOT/x for x in ('installing','apt-detached','detached') if (ledger.ROOT/x).exists()]
+    if not markers:
+        return
+    with maintenance():
+        for path in markers:
+            ledger.validate(path)
+            require(path.read_bytes().strip()==b'1','Invalid recovery marker')
+        (STATE/'lab-writes').unlink(missing_ok=True)
+        invalidate()
+        disable()
+        if not disabled():
+            enable()
+        for path in markers: path.unlink(missing_ok=True)
+        ledger.sync_dir(ledger.ROOT)
 
 
 def export_records():
@@ -350,7 +410,7 @@ def export_records():
 def main():
     parser=argparse.ArgumentParser(description='Disk Replace Wizard · server add-on')
     parser.add_argument('action',choices=['check','enable','disable','status','render','init-state','read-only','detach-ui',
-                        'package-configure','package-detach','package-restore','apt-detach','apt-restore','export'])
+                        'package-configure','package-detach','package-restore','apt-detach','apt-restore','export','restore-integration'])
     parser.add_argument('--lab-writes',action='store_true',help='Disposable test node only. Resets on reboot.')
     args=parser.parse_args()
     action=args.action
@@ -359,6 +419,9 @@ def main():
     os.umask(0o022)
     if action.startswith(('package-','apt-')):
         package(action)
+        return
+    if action=='restore-integration':
+        restore_integration()
         return
     if action=='export':
         export_records()
@@ -399,7 +462,7 @@ def main():
                 enable()
                 set_disabled(False)
                 if args.lab_writes:
-                    ledger.atomic(marker,b'v1.0.0-beta\n')
+                    ledger.atomic(marker,b'v1.1.0-beta\n')
                     print('Lab writes enabled until reboot. Disposable media only.')
             elif action in ('disable','detach-ui'):
                 set_disabled(True)

@@ -224,7 +224,14 @@ class Platform(unittest.TestCase):
             m.write_bytes(b'GRUB'+bytes(506)+b'\x55\xaa')
             with self.assertRaises(z.Stop): bs.bios(m,p,z.check)
             p.write_bytes(bytes(range(256))*16)
-            self.assertTrue(bs.bios(m,p,z.check))
+            with self.assertRaises(z.Stop): bs.bios(m,p,z.check)
+            mbr=bytearray(bytes(range(256))*2)
+            mbr[:5]=b'\xebGRUB'
+            mbr[92:100]=(2048).to_bytes(8,'little')
+            mbr[-2:]=b'\x55\xaa'
+            m.write_bytes(mbr)
+            self.assertTrue(bs.bios(m,p,z.check,2048))
+            with self.assertRaises(z.Stop): bs.bios(m,p,z.check,34)
 
     def test_systemd_default(self):
         entries={'proxmox-6.conf','proxmox-7.conf'}

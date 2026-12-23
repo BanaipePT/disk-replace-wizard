@@ -59,6 +59,9 @@ class Wizard(unittest.TestCase):
         z.ledger.initialize()
         self.real_lab=z.ledger.lab_enabled
         replace(z.ledger,'lab_enabled',return_value=True)
+        replace(z,'verify_initramfs')
+        replace(z,'writer_command',side_effect=lambda r,args:args)
+        replace(z,'esp_backup',return_value=dict(esp_scope=[],esp_backups={}))
         self.real_reservation=z.reservation
         replace(z,'reservation',side_effect=lambda *a:contextlib.nullcontext())
         replace(z,'NODE','lab-01')
@@ -575,7 +578,7 @@ class Wizard(unittest.TestCase):
         out=io.StringIO()
         with patch.object(sys,'stdin',io.StringIO(json.dumps(msg))),patch.object(sys,'stdout',out):
             z.api()
-        if op not in ('apply','boot','attest','recheck'):
+        if op not in ('apply','boot','attest','recheck','close','renew'):
             return json.loads(out.getvalue())
 
     def review_web(self):
@@ -753,19 +756,20 @@ class Wizard(unittest.TestCase):
         for k,v in list(self.links.items()):
             if k.startswith(B): self.links[k.replace(B,port)]=v
         self.replace(sys.modules[__name__],'B',port)
-        self.arm_web()
-        self.assertEqual(self.intent['target'],'pci-0000:03:00.0-ata-4')
-        self.web('apply',**self.intent)
-        self.assertEqual(self.writes[-1][-1],port+'-part3')
+        self.simulate()
+        self.assertEqual(self.plan['target'],'pci-0000:03:00.0-ata-4')
+        self.assertTrue(self.plan['blocked'])
+        with self.assertRaises(z.Stop): z.arm(self.token)
+        self.assertEqual(self.writes,[])
 
     def test_no_serial_port_replug(self):
         self.b.update(serial=None,wwn=None)
         port=z.PORT+'pci-0000:03:00.0-ata-4'
         self.links[port]='/dev/sdb'
         self.replace(sys.modules[__name__],'B',port)
-        self.arm_web()
+        self.simulate()
         self.seq='90'
-        with self.assertRaises(z.Stop): self.web('apply',**self.intent)
+        with self.assertRaises(z.Stop): z.arm(self.token)
         self.assertEqual(self.writes,[])
 
     def test_numeric_vdev_guid_only(self):

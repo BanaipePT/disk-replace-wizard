@@ -96,6 +96,10 @@
             };
             const failed=r=>{
                 reset();
+                if (sent && dialog && !dialog.destroyed) {
+                    dialog.close();
+                    if (!win.destroyed) wizard(win,tree,true);
+                }
                 if (op==='plan' && dialog && !dialog.destroyed) dialog.close();
                 warn(t.error+' · '+(r?.result?.message || r?.statusText || 'API')+' · '+t.check);
             };
@@ -105,10 +109,10 @@
                     failure:failed,
                     success:r=>{
                         reset();
-                        if (!['apply','boot','attest','recheck'].includes(op) && (dialog?.destroyed || !current())) return warn(t.changed);
+                        if (!['apply','boot','attest','recheck','renew','close'].includes(op) && (dialog?.destroyed || !current())) return warn(t.changed);
                         try {
                             const data=r.result.data;
-                            if (['apply','boot','attest','recheck'].includes(op)) {
+                            if (['apply','boot','attest','recheck','renew','close'].includes(op)) {
                                 if (typeof data!=='string' || !data.startsWith('UPID:')) return failed();
                                 return cb(data);
                             }
@@ -128,7 +132,9 @@
                     r.pending===false && r.phrase==='BOOT '+r.target;
                 const recheck=r.reviewOnly===true && r.phase==='BOOT_INITIALIZING' && r.pending===true &&
                     r.execution==='EXITED' && Number.isInteger(r.exitCode) && r.exitCode!==0 && r.phrase==='CHECK '+r.target;
-                const title=attest?t.bootTest:recheck?t.refresh+' · ESP':replace?t.replace:init?'proxmox-boot-tool init':t.esp;
+                const admin=(r.adminAction==='close' && r.pending===true || r.adminAction==='renew' && r.phase==='BOOT_VERIFIED' && r.pending===false) &&
+                    r.phrase===r.adminAction.toUpperCase()+' '+r.target && !r.proof && !r.reviewProof && !r.attestation;
+                const title=admin?(r.adminAction==='close'?t.close+' · '+t.check:t.refresh+' · '+t.bootTest):attest?t.bootTest:recheck?t.refresh+' · ESP':replace?t.replace:init?'proxmox-boot-tool init':t.esp;
                 const loader=(init?'INIT ':'')+(r.boot?.includes('systemd-boot')?'systemd-boot ':'GRUB ');
                 const validAction=replace ? /^ZFS [a-zA-Z0-9._-]+ [1-9][0-9]{0,19}$/.test(r.phrase) &&
                     r.phrase.split(' ')[1]===pool && r.esp?.endsWith('-part3') :
@@ -139,24 +145,24 @@
                 const ready=recoverable && validAction && (replace || scope) && !r.monitor && r.keep && r.keep!==r.source && r.keep!==r.target && !r.readonly && !r.uncertain && !r.running && !r.blocked &&
                     r.ready===true && r.pending===true && /^[a-f0-9]{48}$/.test(r.proof) &&
                     /^[a-f0-9]{32}$/.test(r.token) && r.target && r.source && r.source!==r.target;
-                const proof=attest?r.attestation:recheck?r.reviewProof:r.proof;
-                const review=(attest||recheck) && !r.running && !r.monitor && r.ready===false &&
+                const proof=admin?r.adminProof:attest?r.attestation:recheck?r.reviewProof:r.proof;
+                const review=(admin||attest||recheck) && !r.running && !r.monitor && r.ready===false &&
                     r.source && r.target && r.keep && r.keep!==r.source && r.keep!==r.target && r.source!==r.target &&
                     /^[a-f0-9]{48}$/.test(proof) && /^[a-f0-9]{32}$/.test(r.token);
                 const stamp=value=>Number.isFinite(value)?new Date(value*1000).toLocaleString():'';
                 const state=[r.monitor,r.monitor==='STALLED'?t.stalled:'',
                     r.process?'PID '+r.process:'',r.sampledAt?t.refresh+' · '+stamp(r.sampledAt):'',
-                    r.monitor?(r.ioScope==='PID'?'PID I/O · ':'I/O · ')+(stamp(r.lastActivity)||t.unknown):'',r.observedAt?t.refresh+' · '+stamp(r.observedAt):'',r.readonly?t.readonly:'',r.operationPool,r.phase,stamp(r.lastChange),r.operation,
+                    r.monitor?(r.ioScope==='PID'?'PID I/O · ':'I/O · ')+(stamp(r.lastActivity)||t.unknown):'',r.observedAt?t.refresh+' · '+stamp(r.observedAt):'',r.readonly?t.readonly:'',r.operationPool,r.historical?'↶ '+r.phase:r.phase,stamp(r.lastChange),r.operation,
                     Number.isFinite(r.elapsed)?r.elapsed+' s':'',r.worker,r.workerState?'UPID · '+r.workerState:'',r.execution,Number.isInteger(r.exitCode)?'exit '+r.exitCode:'',
                     r.running&&!r.zfs?'ZFS % · '+t.unknown:'',r.uncertain?t.check:'',r.blocked].filter(Boolean);
-                const items=[{xtype:'textareafield',readOnly:true,height:208,value:[...state,r.status].join('\n'),
+                const items=[{xtype:'textareafield',readOnly:true,height:208,value:[...state,...(r.protected||[]),r.historical?'↓ '+t.status:'',r.status].join('\n'),
                     fieldStyle:'font:12px/1.5 monospace;direction:ltr;'}];
                 if(r.independent) {
                     const checks=(r.verified||[]).map(id=>'✓ ESP '+escape(id)+' · kernel / initrd').join('<br>');
                     items.push({xtype:'component',html:checks+'<br><b>'+escape(t.bootTest)+'</b> · '+escape(r.independent)});
                 }
-                if(r.pending && r.source && r.target){
-                    const board=Ext.create('Ext.Component',{html:cards(lang,r.source,'ZFS',r.target,null,[r.keep],r.sourceKind,r.targetKind,!replace)});
+                if((r.pending||review) && r.source && r.target){
+                    const board=Ext.create('Ext.Component',{html:cards(lang,r.source,'ZFS',r.target,null,r.protected||[r.keep],r.sourceKind,r.targetKind,!replace)});
                     bindBoard(board,side=>r[side+'Info'],t);
                     items.push(board,{xtype:'component',html:'<b>'+escape(r.boot)+'</b> · <bdi style="overflow-wrap:anywhere">'+escape(r.esp)+'</bdi>'});
                     if(scope) items.push({xtype:'component',html:'<div style="white-space:pre-wrap;overflow-wrap:anywhere">'+escape(r.espNotice)+'</div>'});
@@ -165,20 +171,20 @@
                 const buttons=[{text:t.close,handler:()=>dialog.close()},'->',
                     {text:t.refresh,handler:()=>{if(!pending&&!sent){dialog.close();dialog=undefined;show();}}}];
                 if(ready || review){
-                    const field=(title,value,id)=>Ext.create('Ext.form.field.Text',{fieldLabel:title+' · <bdi style="overflow-wrap:anywhere">'+escape(value)+'</bdi>',
+                    const field=(title,value,id)=>Ext.create('Ext.form.field.Text',{fieldLabel:escape(title)+' · <bdi style="overflow-wrap:anywhere">'+escape(value)+'</bdi>',
                         labelAlign:'top',itemId:id,maxLength:245,emptyText:t.type,fieldStyle:'font:15px monospace;direction:ltr;',
                         inputAttrTpl:'autocomplete="off" spellcheck="false" autocapitalize="off"'});
                     const a=field(t.source+' · '+idLabel(t,r.sourceKind),r.source,'bootSource');
-                    const b=field((attest?t.serial:replace?t.target:'ESP')+' · '+idLabel(t,r.targetKind),r.target,'bootTarget');
+                    const b=field((attest||admin?t.serial:replace?t.target:'ESP')+' · '+idLabel(t,r.targetKind),r.target,'bootTarget');
                     const c=field(t.type+' · 120 s',r.phrase,'bootConfirm');
-                    const ack=Ext.create('Ext.form.field.Checkbox',{boxLabel:attest?escape(t.bootAck):recheck?escape(title+' · '+t.check):replace?t.ack:title+' · '+t.boot});
+                    const ack=Ext.create('Ext.form.field.Checkbox',{boxLabel:admin?escape(title+' · '+t.readonly):attest?escape(t.bootAck):recheck?escape(title+' · '+t.check):replace?t.ack:title+' · '+t.boot});
                     items.push(a,b,c,ack);
                     const valid=()=>!sent && !pending && a.getValue()===r.source && b.getValue()===r.target &&
                         c.getValue()===r.phrase && ack.getValue()===true;
                     const go=Ext.create('Ext.button.Button',{text:title,disabled:true,handler:()=>{
                         if(!valid() || !current()) return warn(t.changed);
                         sent=true;go.setDisabled(true);
-                        request(attest?'attest':recheck?'recheck':'boot',{pool,token:r.token,proof,source:a.getValue(),target:b.getValue(),
+                        request(admin?r.adminAction:attest?'attest':recheck?'recheck':'boot',{pool,token:r.token,proof,source:a.getValue(),target:b.getValue(),
                             ack:'1',confirm:c.getValue()},upid=>{
                             if(!dialog.destroyed) dialog.close();
                             Ext.create('Proxmox.window.TaskViewer',{upid}).show();
@@ -248,8 +254,8 @@
                         return;
                     }
                     mode.update('<b>'+escape(res.boot)+'</b> &nbsp; · &nbsp; 10 min');
-                    from.setFieldLabel(t.source+' · '+idLabel(t,res.sourceKind)+' &nbsp; <bdi dir="ltr" style="font:bold 17px monospace;overflow-wrap:anywhere">'+escape(res.source)+'</bdi>');
-                    to.setFieldLabel(t.target+' · '+idLabel(t,res.targetKind)+' &nbsp; <bdi dir="ltr" style="font:bold 17px monospace;overflow-wrap:anywhere">'+escape(res.target)+'</bdi>');
+                    from.setFieldLabel(t.source+' · '+escape(idLabel(t,res.sourceKind))+' &nbsp; <bdi dir="ltr" style="font:bold 17px monospace;overflow-wrap:anywhere">'+escape(res.source)+'</bdi>');
+                    to.setFieldLabel(t.target+' · '+escape(idLabel(t,res.targetKind))+' &nbsp; <bdi dir="ltr" style="font:bold 17px monospace;overflow-wrap:anywhere">'+escape(res.target)+'</bdi>');
                     phrase.setFieldLabel(t.type+' · '+escape(res.phrase));
                     [info,mode,from,to,phrase,ack,apply].forEach(x=>x.show());dialog.center?.();
                 });

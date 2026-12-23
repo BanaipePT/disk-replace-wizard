@@ -109,3 +109,9 @@ for name in ['BOOTX64.EFI','grubx64.efi']:
 print('Checked PE structure of real shim and GRUB')
 CHECK
 efi_guest shim-grub SECURE .ms
+# Exercise sbverify --cert against public EFI bytes re-signed with a test-only identity.
+cp "$dir/vmlinuz" "$dir/unsigned-test"
+openssl req -new -x509 -newkey rsa:2048 -nodes -subj /CN=DRW-test -keyout fixture.key -out fixture.pem -days 1
+sbsign --key fixture.key --cert fixture.pem --output test.efi unsigned-test
+sbverify --cert fixture.pem test.efi
+if sbverify --cert fixture.pem unsigned-test; then exit 1; fi

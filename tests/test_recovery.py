@@ -129,10 +129,10 @@ class Recovery(unittest.TestCase):
         d=next(x for x in inv['choices'] if x['path']==port)
         plan=w.web('plan',leaf=OLD,dest=port,tag=inv['tag'],choice=d['tag'])
         req=dict(token=plan['token'],source=plan['source'],target=plan['target'],confirm=plan['phrase'],ack='1')
-        proof=w.web('authorize',**req)['proof']
-        w.web('apply',**req,proof=proof)
+        with self.assertRaises(z.Stop): w.web('authorize',**req)
+        self.assertEqual(w.writes,[])
         w.boot_id='other'
-        with self.assertRaises(z.Stop): z.current_fixed(z.ledger.active())
+        self.assertIsNone(z.ledger.active())
         self.assertFalse(w.web('status')['ready'])
 
     def test_gpt_reread_interruption_continue_only_replace(self):
@@ -247,7 +247,7 @@ class Recovery(unittest.TestCase):
     def test_second_plan_blocked_while_uncertain(self):
         w=self.w
         w.ready()
-        self.stop_at('sgdisk','--verify')
+        self.stop_at('sgdisk','--verify',B)
         with self.assertRaises(z.Stop): w.apply()
         w.c.update(pttype=None)
         inv=w.web('inventory',leaf=OLD)
@@ -307,7 +307,7 @@ class Recovery(unittest.TestCase):
     def test_permissions_fail_closed(self):
         w=self.w
         marker=z.BASE/'lab-writes'
-        z.ledger.atomic(marker,b'v1.0.0-beta\n')
+        z.ledger.atomic(marker,b'v1.1.0-beta\n')
         self.assertTrue(w.real_lab(z.BASE))
         marker.chmod(0o644)
         with self.assertRaises(z.ledger.JournalError): w.real_lab(z.BASE)

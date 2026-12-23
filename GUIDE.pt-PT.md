@@ -1,6 +1,6 @@
 # Disk Replace Wizard • Extensão da Web GUI no servidor
 
-Versão 1.0.0-beta para avaliação em laboratório
+Versão 1.1.0-beta para avaliação em laboratório
 
 O pacote instala o assistente no nó Proxmox VE. A interface é servida pelo pveproxy já existente. Os utilizadores não instalam extensões, scripts ou certificados no navegador. A substituição, as duas autorizações e o acompanhamento do estado ficam na interface. Só a administração do pacote exige acesso root ao nó.
 
@@ -43,7 +43,7 @@ O APT mantém os pacotes assinados 0.6.0~beta, 0.7.0~beta, 0.8.0~beta e 0.9.0~be
 
 ### Alternativa com o pacote avulso
 
-O pacote `disk-replace-wizard_1.0.0-beta_all.deb` da release tem assinatura OpenPGP incorporada e uma assinatura externa. A chave `release-key.asc` é exclusiva da release. A chave `archive.gpg` assina os índices APT. Com uma cópia fidedigna do repositório, descarrega os ficheiros da release para uma pasta vazia e executa aí `bash /caminho/scripts/verify-release.sh "$TRUSTED_RELEASE_FINGERPRINT"` antes de instalar. Usa a impressão digital da release recebida separadamente. Consulta também a verificação de proveniência no README. Depois de verificar, instala com `apt install ./disk-replace-wizard_1.0.0-beta_all.deb`. A ativação é automática.
+O pacote `disk-replace-wizard_1.1.0-beta_all.deb` da release tem assinatura OpenPGP incorporada e uma assinatura externa. A chave `release-key.asc` é exclusiva da release. A chave `archive.gpg` assina os índices APT. Com uma cópia fidedigna do repositório, descarrega os ficheiros da release para uma pasta vazia e executa aí `bash /caminho/scripts/verify-release.sh "$TRUSTED_RELEASE_FINGERPRINT"` antes de instalar. Usa a impressão digital da release recebida separadamente. Consulta também a verificação de proveniência no README. Depois de verificar, instala com `apt install ./disk-replace-wizard_1.1.0-beta_all.deb`. A ativação é automática.
 
 Se precisares de diagnosticar uma falha, usa `disk-replace-wizard-plugin status` e `disk-replace-wizard-plugin check`. Após corrigir a incompatibilidade podes reativar com `disk-replace-wizard-plugin enable`.
 

@@ -26,6 +26,10 @@ EDGES = {
     'BOOT_VERIFIED': {'COMPLETE'},
 }
 
+for _stage in EDGES:
+    EDGES[_stage].add('CLOSED_AFTER_REVIEW')
+TERMINAL.add('CLOSED_AFTER_REVIEW')
+
 class JournalError(RuntimeError):
     pass
 
@@ -66,6 +70,8 @@ def initialize():
     if not ROOT.exists():
         ROOT.mkdir(mode=0o700)
         sync_dir(ROOT.parent)
+    validate(ROOT,True)
+    if not any(ROOT.iterdir()):
         atomic(ROOT/'schema', b'1\n')
     check_root()
 
@@ -109,6 +115,9 @@ def read(operation):
                     require(profile=='boot' and facts['verified_session'] and
                             facts['esp_uuid'] in facts['evidence']['files'] and
                             set(facts['evidence']['files'])==set(facts['evidence']['platform']))
+                if phase=='CLOSED_AFTER_REVIEW':
+                    require(last and facts['review']['result'] in ('original','replaced') and
+                            facts['review']['operator']=='root@pam' and facts['review']['session']!=record['snapshot']['fixed']['boot_id'])
                 if phase=='COMPLETE':
                     require((profile=='data' and last=='ZFS_VERIFIED') or
                             (profile=='boot' and last=='BOOT_VERIFIED' and facts['operator_session']
@@ -122,7 +131,7 @@ def read(operation):
 def records():
     check_root()
     for path in ROOT.iterdir():
-        if path.name in ('schema','active') or path.name.startswith('.pending-'):
+        if path.name in ('schema','active','apt-detached','detached','installing') or path.name.startswith('.pending-'):
             continue
         require(path.suffix=='.json')
         yield read(path.stem)
@@ -140,6 +149,31 @@ def active():
     if pending and pending[0]['phase']!='PREPARED':
         require(marker.exists() and pending[0]['id']==pinned['id'])
     return pending[0] if pending else None
+
+def writer_idle(record):
+    # The transient service may survive the UI worker. Never trust a stale PID.
+    unit=record['events'][-1].get('unit')
+    if not unit:
+        return
+    require(unit=='drw-'+record['id']+'-'+str(len(record['events']))+'.service')
+    import subprocess
+    try:
+        state=subprocess.run(['/usr/bin/systemctl','show',unit,'--property=ActiveState','--value'],
+            check=True,stdout=subprocess.PIPE,text=True,timeout=10).stdout.strip()
+    except (OSError,subprocess.SubprocessError) as e:
+        raise JournalError('Writer state unavailable') from e
+    require(state in ('inactive','failed'))
+    require(not Path('/sys/fs/cgroup/system.slice',unit).exists())
+
+
+def bind_unit(record):
+    require(record==read(record['id']) and record['phase'] in WRITING)
+    event=record['events'][-1]
+    require('unit' not in event and 'execution' not in event)
+    unit='drw-'+record['id']+'-'+str(len(record['events']))+'.service'
+    _persist(record,dict(record,events=record['events'][:-1]+[dict(event,unit=unit)]))
+    return unit
+
 
 WRITING={'GPT_WRITING','REPLACE_SUBMITTING','ESP_FORMATTING','BOOT_INITIALIZING'}
 
@@ -189,7 +223,9 @@ def advance(record, phase, worker=None, **facts):
             if profile=='boot':
                 require(facts.get('operator_session') and facts['operator_session']!=record['facts']['verified_session'])
         previous=record['events'][-1]
-        if previous.get('execution')=='EXITED':
+        if phase=='CLOSED_AFTER_REVIEW':
+            require(facts.get('review',{}).get('operator')=='root@pam')
+        elif previous.get('execution')=='EXITED':
             require(previous['exitCode']==0 or
                     (phase=='BOOT_VERIFIED' and facts.get('reviewed_exit')==previous['exitCode']))
         if record['phase'] in WRITING and phase in ('CANCELLED','GPT_VERIFIED','BOOT_PENDING','ESP_FORMATTED'):
@@ -202,6 +238,17 @@ def advance(record, phase, worker=None, **facts):
         event['reason']=facts.get('refusal_reason','VALIDATION')
     updated=dict(record,worker=event['worker'],phase=phase,events=record['events']+[event],facts=record['facts']|facts)
     _persist(record,updated)
+
+def renew(record,evidence,versions,session):
+    require(read(record['id'])==record and record['phase']=='BOOT_VERIFIED' and active() is None)
+    old=record['facts']
+    history=old.get('renewals',[])+[dict(at=int(time.time()),operator='root@pam',
+        evidence=old['evidence'],session=old['verified_session'],baseline=old['baseline'],
+        versions=old.get('versions',record['snapshot']['fixed']['boot']['versions']))]
+    peer={key:{u:values[u] for u in old['baseline']['files']} for key,values in evidence.items()}
+    updated=dict(old,verified_session=session,versions=versions,baseline=peer,evidence=evidence,renewals=history)
+    _persist(record,dict(record,facts=updated))
+
 
 def start(snapshot,worker=''):
     # Do not persist runtime credentials, requests or confirmation proofs.
@@ -217,4 +264,4 @@ def lab_enabled(base):
     if not marker.exists():
         return False
     validate(marker)
-    return marker.read_bytes()==b'v1.0.0-beta\n'
+    return marker.read_bytes()==b'v1.1.0-beta\n'
