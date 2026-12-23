@@ -61,6 +61,7 @@ elif action=='restart' and opts[0]=='pveproxy.service':
     with open('/tmp/restarts','a') as log:
         print('wizard' if enabled else 'vendor',file=log)
     if enabled:
+        Path('/run/disk-replace-wizard').mkdir(mode=0o700,exist_ok=True)
         for name in ('pveproxy','pvedaemon'):
             Path('/run/disk-replace-wizard/route-'+name+'-'+'a'*32).write_text('diskreplacewizard\n')
         subprocess.run(['/usr/sbin/disk-replace-wizard-plugin','render'],check=True)

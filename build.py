@@ -23,7 +23,7 @@ Section: admin
 Priority: optional
 Maintainer: Local Build <maintainer@example.invalid>
 Depends: pve-manager, python3 (>= 3.10), zfsutils-linux, gdisk, dosfstools, mtools, util-linux, udev, systemd, perl
-Recommends: efibootmgr, sbsigntool, initramfs-tools-core
+Suggests: efibootmgr, sbsigntool, initramfs-tools-core
 Description: Disk replacement wizard for Proxmox VE (evaluation)
  Server-side UI overlay and API. Automatically enabled read-only on compatible nodes.
 ''')
