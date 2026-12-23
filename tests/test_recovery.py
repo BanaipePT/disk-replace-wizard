@@ -45,7 +45,7 @@ class Recovery(unittest.TestCase):
         self.assertEqual(r['events'][1]['worker'],'UPID:lab-01:1234:')
         self.assertEqual([x['phase'] for x in r['events']],[
             'PREPARED','GPT_WRITING','GPT_VERIFIED','REPLACE_SUBMITTING','ZFS_VERIFIED',
-            'BOOT_PENDING','ESP_FORMATTING','ESP_FORMATTED','BOOT_INITIALIZING','COMPLETE'])
+            'BOOT_PENDING','ESP_FORMATTING','ESP_FORMATTED','BOOT_INITIALIZING','BOOT_VERIFIED'])
         for value in (original['token'],original['proof'],state['proof']):
             self.assertNotIn(value,json.dumps(r))
         self.assertEqual(z.ledger.ROOT.stat().st_mode & 0o777,0o700)
@@ -109,7 +109,7 @@ class Recovery(unittest.TestCase):
             with self.assertRaises(z.Stop): w.web('boot',**w.action)
             self.assertEqual(len(w.writes),2)
             w.web('boot',**confirmation(state))
-            self.assertEqual(w.web('status')['phase'],'COMPLETE')
+            self.assertEqual(w.web('status')['phase'],'BOOT_VERIFIED')
 
     def test_reboot_wrong_physical_disk(self):
         w=self.w
@@ -228,11 +228,11 @@ class Recovery(unittest.TestCase):
     def test_init_complete_but_verification_interrupted(self):
         w=self.w
         w.boot_web()
-        self.stop_at('mdir')
+        self.stop_at('mdir','-i',B+'-part2')
         with self.assertRaises(z.Stop): w.web('boot',**w.action)
         self.assertFalse(w.web('status')['ready'])
         w.hook=lambda *a:None
-        self.assertEqual(w.web('status')['phase'],'COMPLETE')
+        self.assertEqual(w.web('status')['phase'],'BOOT_VERIFIED')
         self.assertEqual(len(w.writes),4)
 
     def test_uuid_change_after_init_failure(self):
@@ -396,7 +396,7 @@ class Recovery(unittest.TestCase):
     def test_failure_after_init_missing_config(self):
         w=self.w
         w.boot_web()
-        z.run.side_effect=lambda *a,**kw: '::/EFI/BOOT/BOOTX64.EFI' if a[0]=='mdir' else w.command(*a,**kw)
+        z.run.side_effect=lambda *a,**kw: '::/EFI/BOOT/BOOTX64.EFI' if a[:3]==('mdir','-i',B+'-part2') else w.command(*a,**kw)
         with self.assertRaises(z.Stop): w.web('boot',**w.action)
         r=w.web('status')
         self.assertFalse(r['ready'])

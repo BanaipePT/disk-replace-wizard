@@ -256,8 +256,12 @@ def interrupt_after(phase,expected_count):
                 review=w.web('status')
                 self.assertFalse(review['ready'])
                 self.assertEqual(review['operation'],r['id'])
-                self.assertNotIn('proof',review)
-                self.assertEqual(review['pending'],phase not in ('PREPARED','COMPLETE'))
+                if phase=='BOOT_VERIFIED':
+                    self.assertEqual(review['action'],'attest')
+                    self.assertNotIn('proof',review)
+                else:
+                    self.assertNotIn('proof',review)
+                self.assertEqual(review['pending'],phase not in ('PREPARED','BOOT_VERIFIED'))
             self.assertEqual(len(w.writes),expected_count)
     return trial
 
@@ -265,5 +269,5 @@ def interrupt_after(phase,expected_count):
 for phase,total in [('PREPARED',0),('GPT_WRITING',0),('GPT_VERIFIED',1),
                     ('REPLACE_SUBMITTING',1),('RESILVERING',2),('ZFS_VERIFIED',2),
                     ('BOOT_PENDING',2),('ESP_FORMATTING',2),('ESP_FORMATTED',3),
-                    ('BOOT_INITIALIZING',3),('COMPLETE',4)]:
+                    ('BOOT_INITIALIZING',3),('BOOT_VERIFIED',4)]:
     setattr(PhaseSafety,'test_restart_after_'+phase.lower(),interrupt_after(phase,total))

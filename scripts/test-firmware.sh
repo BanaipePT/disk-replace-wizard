@@ -4,6 +4,7 @@ set -euo pipefail
 [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]
 sudo apt-get update -qq
 sudo apt-get install -y --no-install-recommends qemu-system-x86 seabios ovmf grub-pc-bin grub2-common mtools dosfstools gdisk cpio sbsigntool
+export PYTHONPATH="$PWD"
 dir=$(mktemp -d)
 cd "$dir"
 loop=
@@ -70,9 +71,16 @@ boot_guest() {
     grep -Fq "DRW-LINUX-OK-$expected" "$name.log" || { tail -c 2048 "$name.log"; return 1; }
     echo "$name independent kernel and initramfs boot passed ($expected)"
 }
+dd if=boot.img of=core.bin bs=1M skip=1 count=1 status=none
+python3 -B - <<'CHECK'
+import boot_safety,replacement as z
+assert boot_safety.bios('boot.img','core.bin',z.check)
+print('Verified real BIOS MBR and EF02 evidence')
+CHECK
 boot_guest grub-pc BIOS
 export MTOOLS_SKIP_CHECK=1
 esp=boot.img@@$((4096*512))
+for module in normal part_gpt fat linux; do mtype -i "$esp" "::/grub/i386-pc/$module.mod" >/dev/null; done
 mmd -i "$esp" ::EFI ::EFI/BOOT ::EFI/ubuntu ::loader ::loader/entries
 efi_guest() {
     cp "/usr/share/OVMF/OVMF_VARS_4M$3.fd" vars.fd
@@ -94,4 +102,10 @@ mcopy -i "$esp" grub.cfg ::EFI/BOOT/
 efi_guest grub-efi EFI ''
 mcopy -o -i "$esp" "$shim" ::EFI/BOOT/BOOTX64.EFI
 mcopy -i "$esp" "$grub" ::EFI/BOOT/grubx64.efi
+python3 -B - "$esp" <<'CHECK'
+import sys,replacement as z
+for name in ['BOOTX64.EFI','grubx64.efi']:
+    assert z.verify_efi(sys.argv[1],'/EFI/BOOT/'+name,sys.argv[1])
+print('Checked PE structure of real shim and GRUB')
+CHECK
 efi_guest shim-grub SECURE .ms

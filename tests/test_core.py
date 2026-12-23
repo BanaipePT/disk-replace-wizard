@@ -83,6 +83,7 @@ class Wizard(unittest.TestCase):
         self.registry='CAFE-0101\n'
         self.links['/dev/disk/by-uuid/CAFE-0101']='/dev/sda2'
         self.files={
+            '/loader/loader.conf':b'default proxmox-*\n',
             '/grub/grub.cfg':b'menuentry "PVE" {\n linux /vmlinuz-test root=ZFS=rpool/ROOT/pve-1\n initrd /initrd.img-test\n}\n',
             '/loader/entries/proxmox-test.conf':b'linux /EFI/proxmox/test/vmlinuz-test\ninitrd /EFI/proxmox/test/initrd.img-test\noptions root=ZFS=rpool/ROOT/pve-1\n',
         }
@@ -107,12 +108,11 @@ class Wizard(unittest.TestCase):
             self.files[path]=bytes(app)
         self.peer_files=self.files.copy()
         def fat_read(esp,name,limit,reference=None):
-            if esp=='/dev/disk/by-uuid/CAFE-0101':
-                return self.peer_files[name]
-            assert esp==B+'-part2'
-            data=self.files[name]
+            data=(self.peer_files if esp.startswith('/dev/disk/by-uuid/') else self.files)[name]
             z.check(0<len(data)<=limit and (reference is None or data==reference.read()),'ESP divergente')
             return data
+        replace(z,'platform_evidence',side_effect=lambda f,cfg,paths,current=False:{u:'fixture' for u in paths})
+        replace(z.boot_safety,'signed',return_value='fixture-cert')
         replace(z,'BOOT_DIR',Path(durable.name))
         replace(z,'fat_read',side_effect=fat_read)
         self.root='rpool/ROOT/pve-1'
@@ -155,9 +155,10 @@ class Wizard(unittest.TestCase):
                     .replace(B+'-part3','999').replace(OLD[:-6],self.oldguid).replace(A,'888').replace(B,'999'))
         if a[:2]==('zpool','get'): return self.poolguid
         if a[0]=='fsck.fat':
-            assert a==('fsck.fat','-n',B+'-part2')
+            assert a[1]=='-n' and (a[2]==B+'-part2' or a[2].startswith('/dev/disk/by-uuid/'))
             return ''
         if a[0]=='mdir':
+            if a[2].startswith('/dev/disk/by-uuid/'): return '\n'.join('::'+p for p in self.peer_files)
             assert a==('mdir','-i',B+'-part2','-b','-s','::/')
             return '\n'.join('::'+p for p in self.files)
         if a[0]=='pvesh': return '[]'
@@ -574,7 +575,7 @@ class Wizard(unittest.TestCase):
         out=io.StringIO()
         with patch.object(sys,'stdin',io.StringIO(json.dumps(msg))),patch.object(sys,'stdout',out):
             z.api()
-        if op not in ('apply','boot'):
+        if op not in ('apply','boot','attest','recheck'):
             return json.loads(out.getvalue())
 
     def review_web(self):

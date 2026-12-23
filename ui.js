@@ -105,10 +105,10 @@
                     failure:failed,
                     success:r=>{
                         reset();
-                        if (op!=='apply' && op!=='boot' && (dialog?.destroyed || !current())) return warn(t.changed);
+                        if (!['apply','boot','attest','recheck'].includes(op) && (dialog?.destroyed || !current())) return warn(t.changed);
                         try {
                             const data=r.result.data;
-                            if (op==='apply'||op==='boot') {
+                            if (['apply','boot','attest','recheck'].includes(op)) {
                                 if (typeof data!=='string' || !data.startsWith('UPID:')) return failed();
                                 return cb(data);
                             }
@@ -124,7 +124,11 @@
         if (poolOnly) {
             const show=()=>request('status',{pool},r=>{
                 const init=r.action==='init', replace=r.action==='replace';
-                const title=replace?t.replace:init?'proxmox-boot-tool init':t.esp;
+                const attest=r.action==='attest' && r.phase==='BOOT_VERIFIED' && r.independent==='PENDING' &&
+                    r.pending===false && r.phrase==='BOOT '+r.target;
+                const recheck=r.reviewOnly===true && r.phase==='BOOT_INITIALIZING' && r.pending===true &&
+                    r.execution==='EXITED' && Number.isInteger(r.exitCode) && r.exitCode!==0 && r.phrase==='CHECK '+r.target;
+                const title=attest?t.bootTest:recheck?t.refresh+' · ESP':replace?t.replace:init?'proxmox-boot-tool init':t.esp;
                 const loader=(init?'INIT ':'')+(r.boot?.includes('systemd-boot')?'systemd-boot ':'GRUB ');
                 const validAction=replace ? /^ZFS [a-zA-Z0-9._-]+ [1-9][0-9]{0,19}$/.test(r.phrase) &&
                     r.phrase.split(' ')[1]===pool && r.esp?.endsWith('-part3') :
@@ -135,6 +139,10 @@
                 const ready=recoverable && validAction && (replace || scope) && !r.monitor && r.keep && r.keep!==r.source && r.keep!==r.target && !r.readonly && !r.uncertain && !r.running && !r.blocked &&
                     r.ready===true && r.pending===true && /^[a-f0-9]{48}$/.test(r.proof) &&
                     /^[a-f0-9]{32}$/.test(r.token) && r.target && r.source && r.source!==r.target;
+                const proof=attest?r.attestation:recheck?r.reviewProof:r.proof;
+                const review=(attest||recheck) && !r.running && !r.monitor && r.ready===false &&
+                    r.source && r.target && r.keep && r.keep!==r.source && r.keep!==r.target && r.source!==r.target &&
+                    /^[a-f0-9]{48}$/.test(proof) && /^[a-f0-9]{32}$/.test(r.token);
                 const stamp=value=>Number.isFinite(value)?new Date(value*1000).toLocaleString():'';
                 const state=[r.monitor,r.monitor==='STALLED'?t.stalled:'',
                     r.process?'PID '+r.process:'',r.sampledAt?t.refresh+' · '+stamp(r.sampledAt):'',
@@ -143,6 +151,10 @@
                     r.running&&!r.zfs?'ZFS % · '+t.unknown:'',r.uncertain?t.check:'',r.blocked].filter(Boolean);
                 const items=[{xtype:'textareafield',readOnly:true,height:208,value:[...state,r.status].join('\n'),
                     fieldStyle:'font:12px/1.5 monospace;direction:ltr;'}];
+                if(r.independent) {
+                    const checks=(r.verified||[]).map(id=>'✓ ESP '+escape(id)+' · kernel / initrd').join('<br>');
+                    items.push({xtype:'component',html:checks+'<br><b>'+escape(t.bootTest)+'</b> · '+escape(r.independent)});
+                }
                 if(r.pending && r.source && r.target){
                     const board=Ext.create('Ext.Component',{html:cards(lang,r.source,'ZFS',r.target,null,[r.keep],r.sourceKind,r.targetKind,!replace)});
                     bindBoard(board,side=>r[side+'Info'],t);
@@ -152,21 +164,21 @@
                 }
                 const buttons=[{text:t.close,handler:()=>dialog.close()},'->',
                     {text:t.refresh,handler:()=>{if(!pending&&!sent){dialog.close();dialog=undefined;show();}}}];
-                if(ready){
+                if(ready || review){
                     const field=(title,value,id)=>Ext.create('Ext.form.field.Text',{fieldLabel:title+' · <bdi style="overflow-wrap:anywhere">'+escape(value)+'</bdi>',
                         labelAlign:'top',itemId:id,maxLength:245,emptyText:t.type,fieldStyle:'font:15px monospace;direction:ltr;',
                         inputAttrTpl:'autocomplete="off" spellcheck="false" autocapitalize="off"'});
                     const a=field(t.source+' · '+idLabel(t,r.sourceKind),r.source,'bootSource');
-                    const b=field((replace?t.target:'ESP')+' · '+idLabel(t,r.targetKind),r.target,'bootTarget');
+                    const b=field((attest?t.serial:replace?t.target:'ESP')+' · '+idLabel(t,r.targetKind),r.target,'bootTarget');
                     const c=field(t.type+' · 120 s',r.phrase,'bootConfirm');
-                    const ack=Ext.create('Ext.form.field.Checkbox',{boxLabel:replace?t.ack:title+' · '+t.boot});
+                    const ack=Ext.create('Ext.form.field.Checkbox',{boxLabel:attest?escape(t.bootAck):recheck?escape(title+' · '+t.check):replace?t.ack:title+' · '+t.boot});
                     items.push(a,b,c,ack);
                     const valid=()=>!sent && !pending && a.getValue()===r.source && b.getValue()===r.target &&
                         c.getValue()===r.phrase && ack.getValue()===true;
                     const go=Ext.create('Ext.button.Button',{text:title,disabled:true,handler:()=>{
                         if(!valid() || !current()) return warn(t.changed);
                         sent=true;go.setDisabled(true);
-                        request('boot',{pool,token:r.token,proof:r.proof,source:a.getValue(),target:b.getValue(),
+                        request(attest?'attest':recheck?'recheck':'boot',{pool,token:r.token,proof,source:a.getValue(),target:b.getValue(),
                             ack:'1',confirm:c.getValue()},upid=>{
                             if(!dialog.destroyed) dialog.close();
                             Ext.create('Proxmox.window.TaskViewer',{upid}).show();
@@ -186,6 +198,9 @@
         request('inventory',{pool,leaf},inv=>{
             const serial=s=>typeof s==='string' && /^[A-Za-z0-9_.:+-]{3,220}$/.test(s);
             if (!serial(inv.origin?.serial)) return warn(t.invalid+' · '+t.source);
+            if (!Array.isArray(inv.choices) || new Set(inv.choices.map(d=>d.path)).size!==inv.choices.length ||
+                new Set(inv.choices.map(d=>d.serial?.toLowerCase())).size!==inv.choices.length)
+                return warn(t.changed);
             if (!inv.choices.length) return warn(t.empty);
             const board=Ext.create('Ext.Component',{html:cards(lang,inv.origin.serial,inv.origin.via,null,null,null,inv.origin.kind)});
             const select=Ext.create('Ext.form.field.ComboBox',{
@@ -218,7 +233,8 @@
                 request('plan',{pool,leaf,dest:d.path,tag:inv.tag,choice:d.tag},res=>{
                     if (res.dest!==d.path || res.source!==inv.origin.serial || res.target!==d.serial ||
                         res.wwn!==d.wwn || res.sourceKind!==inv.origin.kind || res.targetKind!==d.kind || !res.boot || !/^[0-9a-f]{32}$/.test(res.token) ||
-                        !Array.isArray(res.keep) || !res.keep.length || res.keep.includes(res.target) ||
+                        !Array.isArray(res.keep) || !res.keep.length || res.keep.some(s=>!serial(s)||[res.target.toLowerCase(),res.source.toLowerCase()].includes(s.toLowerCase())) ||
+                        new Set(res.keep.map(s=>s.toLowerCase())).size!==res.keep.length ||
                         res.keep.includes(res.source) || chosen()?.path!==res.dest ||
                         !/^ZFS [a-zA-Z0-9._-]+ [0-9]{1,20}$/.test(res.phrase) || res.phrase.split(' ')[1]!==pool)
                         return warn(t.changed);
@@ -248,10 +264,11 @@
                 apply.setDisabled(true);
                 request('authorize',params,r=>{
                     if(!valid() || r.token!==result.token || r.source!==result.source || r.target!==result.target ||
-                       r.dest!==result.dest || r.boot!==result.boot || !/^[a-f0-9]{48}$/.test(r.proof)) return warn(t.changed);
+                       r.dest!==result.dest || r.boot!==result.boot || r.phrase!==result.phrase ||
+                       r.wwn!==result.wwn || JSON.stringify(r.keep)!==JSON.stringify(result.keep) || !/^[a-f0-9]{48}$/.test(r.proof)) return warn(t.changed);
                     const html='<b>'+escape(node)+' / '+escape(pool)+' · '+escape(r.boot)+'</b><br><br>'+
                         escape(t.source)+' &nbsp; <bdi style="font:bold 17px monospace;overflow-wrap:anywhere">'+escape(r.source)+'</bdi><br>'+
-                        escape(t.target)+' &nbsp; <bdi style="font:bold 17px monospace;overflow-wrap:anywhere">'+escape(r.target)+'</bdi><br><br>'+
+                        escape(t.target)+' · '+escape(r.dest)+' &nbsp; <bdi style="font:bold 17px monospace;overflow-wrap:anywhere">'+escape(r.target)+'</bdi><br><br>'+
                         escape(t.unrecognized)+'<br>'+escape(t.erase)+'<br>'+escape(t.arm)+' · 120 s';
                     Ext.Msg.confirm(t.arm+' · '+t.replace,html,answer=>{
                         if(answer!=='yes'){apply.setDisabled(!valid());return;}

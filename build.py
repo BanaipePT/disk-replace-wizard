@@ -56,7 +56,7 @@ esac
 set -eu
 if [ -d /run/systemd/system ]; then systemctl daemon-reload; fi
 ''',0o755)
-        for name in ('DiskReplaceWizard.pm','api.pl','replacement.py','drw_ledger.py','install.py','locales.json','ui.js'):
+        for name in ('DiskReplaceWizard.pm','api.pl','replacement.py','drw_ledger.py','boot_safety.py','install.py','locales.json','ui.js'):
             write('usr/lib/disk-replace-wizard/'+name,(HERE/name).read_bytes())
         write('usr/lib/systemd/system/disk-replace-wizard-render.service',(HERE/'disk-replace-wizard-render.service').read_bytes())
         for suffix in ('timer','service'):

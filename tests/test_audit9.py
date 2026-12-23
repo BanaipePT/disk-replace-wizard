@@ -38,7 +38,7 @@ class Recovery(unittest.TestCase):
         self.assertEqual((state['execution'],state['action']),('NOT_STARTED','init'))
         with self.assertRaises(z.Stop): w.web('boot',**w.action)
         w.web('boot',**confirmation(state))
-        self.assertEqual(w.web('status')['phase'],'COMPLETE')
+        self.assertEqual(w.web('status')['phase'],'BOOT_VERIFIED')
         self.assertEqual([x[1] for x in w.writes[2:]],['format','init'])
 
     def test_interrupted_after_effect_requires_all_files(self):
@@ -60,7 +60,7 @@ class Recovery(unittest.TestCase):
             self.assertEqual(state['phase'],'BOOT_INITIALIZING')
         w.files[name]=original
         state=w.web('status')
-        self.assertEqual(state['phase'],'COMPLETE')
+        self.assertEqual(state['phase'],'BOOT_VERIFIED')
         self.assertNotIn('execution',state)
         self.assertFalse(state['pending'])
         self.assertEqual(len(w.writes),4)
@@ -78,6 +78,9 @@ class Recovery(unittest.TestCase):
         self.flow()
         record=next(z.ledger.records())
         events=record['events']
+        # A v0.9 journal used COMPLETE after init without a separate boot test.
+        record['version']=1
+        record['phase']=events[-1]['phase']='COMPLETE'
         events.insert(-1,dict(events[-2]))
         for i,event in enumerate(events,1): event['seq']=i
         z.ledger._persist(record,record)

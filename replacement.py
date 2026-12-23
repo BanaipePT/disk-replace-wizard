@@ -21,6 +21,7 @@ import time
 sys.dont_write_bytecode=True
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 import drw_ledger as ledger
+import boot_safety
 
 
 BASE = Path('/run/disk-replace-wizard')
@@ -782,6 +783,8 @@ def inspect(pool, leaf, dest, after=None):
                topology=t,source=[identity(x) for x in peers],source_gpt=layout(peers[0]),source_ptuuid=peers[0].get('ptuuid'),
                source_parts=[x.get('partuuid') for x in peers[0].get('children',[])],
                destination=dest,device=identity(d),profile=profile,boot=report)
+    fixed['siblings']={m['path']:identity(physical(m['path'])) for g in t['groups'] for m in g['leaves']
+                       if m['state']=='ONLINE' and m not in t['peers']}
     if report:
         fixed['root_dataset']=root
     if after:
@@ -1079,13 +1082,14 @@ def execute(p,token):
     validate()
     if f['profile']=='boot':
         with tempfile.TemporaryDirectory(dir=BASE) as folder:
+            baseline=verify_registered(f)
             backup=folder+'/origem.gpt'
             src=t['peers'][0]['path'].removesuffix('-part3')
             check(os.path.realpath(src)=='/dev/'+f['source'][0]['kname'],'Origem divergente.')
             run('sgdisk','--backup='+backup,src)
             validate()
             r=ledger.start(p,WORKER)
-            write_step(r,'GPT_WRITING',dest,('sgdisk','--load-backup='+backup,'--randomize-guids',dest),validate)
+            write_step(r,'GPT_WRITING',dest,('sgdisk','--load-backup='+backup,'--randomize-guids',dest),validate,baseline=baseline)
         guard(f)
         run('blockdev','--rereadpt',dest)
         run('udevadm','settle','--timeout=15')
@@ -1152,7 +1156,8 @@ def authorize(token,source,target,confirm,ack,pool,lang):
         proof=challenge('apply',token,p,lang)
         audit(['authorize-web',NODE,pool,source,target])
         return dict(node=NODE,pool=pool,old=t['old']['path'],lang=lang,proof=proof,token=token,
-                    source=source,target=target,boot=boot_label(f['boot']),dest=f['destination'])
+                    source=source,target=target,boot=boot_label(f['boot']),dest=f['destination'],
+                    phrase=phrase(p),wwn=f['device']['wwn'],keep=protected_ids(f))
 
 
 def apply(token,confirm,source,target,ack,web_lang=None,proof=None,pool=None):
@@ -1235,6 +1240,7 @@ def current_fixed(r):
             return updated
         f['device']=bind(f['device'],f['destination'])
         f['source']=[bind(x,m['path']) for x,m in zip(f['source'],f['topology']['peers'])]
+        f['siblings']={path:bind(saved,path) for path,saved in f['siblings'].items()}
         f['boot_id']=boot_id
     return f
 
@@ -1294,6 +1300,12 @@ def online(f,expected_guid=None,transient=False):
                 check((path,guid)==(leaf['path'],leaf['guid']) and links.get(path) not in paths(target),
                       'Membro saudável alterado.')
             i+=1
+    siblings={m['path'] for g in t['groups'] for m in g['leaves'] if m['state']=='ONLINE' and m not in t['peers']}
+    check(set(f.get('siblings',{}))==siblings,'Inventário de membros incompleto.')
+    for path,saved in f.get('siblings',{}).items():
+        matches=[d for d in disks if links.get(path) in paths(d)]
+        check(len(matches)==1 and identity(matches[0])==saved,'Membro de outro grupo alterado.')
+        checkid(matches[0],disks)
     for saved,peer in zip(f['source'],t['peers']):
         match=[d for d in disks if links.get(peer['path']) in paths(d)]
         check(len(match)==1 and identity(match[0])==saved,'Disco saudável alterado.')
@@ -1366,10 +1378,19 @@ def verify_binary(esp,path):
     with (BOOT_DIR/Path(path).name).open('rb') as reference:
         st=os.fstat(reference.fileno())
         check(stat.S_ISREG(st.st_mode) and 0<st.st_size<=1024**3,'Kernel ou initrd inválido.')
-        fat_read(esp,path,st.st_size,reference)
+        digest=hashlib.sha256()
+        class Stream:
+            def read(self,n=-1):
+                data=reference.read(n)
+                digest.update(data)
+                return data
+        fat_read(esp,path,st.st_size,Stream())
         after=os.fstat(reference.fileno())
         check((st.st_size,st.st_ctime_ns,st.st_mtime_ns)==(after.st_size,after.st_ctime_ns,after.st_mtime_ns)
               and os.path.samestat((BOOT_DIR/Path(path).name).stat(),after),'Ficheiro de arranque alterado.')
+
+
+    return digest.hexdigest()
 
 
 def verify_efi(esp,name,peer):
@@ -1400,6 +1421,9 @@ def verify_efi(esp,name,peer):
     check(data==fat_read(peer,name,32*1024**2),'Aplicação EFI divergente da ESP saudável.')
 
 
+    return data
+
+
 def boot_pair(config,kernel,initrd,grub,root):
     # Limit support to explicit paths in a single entry. Never execute loader code.
     entries=[config]
@@ -1417,31 +1441,138 @@ def boot_pair(config,kernel,initrd,grub,root):
     return False
 
 
-def verify_files(esp,f):
+def verify_files(esp,f,reference=False):
+    """Check all configured versions and the selected entry. Hash files as read."""
     cfg=f['boot']
     grub=cfg['loader']=='GRUB'
     files=run('mdir','-i',esp,'-b','-s','::/').splitlines()
+    manifest={}
     def required(name):
         check(sum(x.casefold()=='::'+name.casefold() for x in files)==1,'Ficheiro ESP ausente ou ambíguo.')
         return name
+    def content(path,limit=2*1024**2):
+        data=fat_read(esp,required(path),limit)
+        manifest[path]=hashlib.sha256(data).hexdigest()
+        return data
     root=run('findmnt','-n','-o','SOURCE','/')
     check(root==f['root_dataset'] and root.startswith(f['topology']['pool']+'/ROOT/'),'Raiz ZFS divergente.')
     if cfg['mode']=='UEFI':
         app='/EFI/proxmox/grubx64.efi' if grub else '/EFI/systemd/systemd-bootx64.efi'
         peer=str(UUID_DIR/valid(r'[A-F0-9]{4}-[A-F0-9]{4}',cfg['uuid'].upper()))
-        check(os.path.realpath(peer)!=os.path.realpath(esp),'ESP de referência duplicada.')
-        verify_efi(esp,required(app),peer)
-        if cfg['secure']:
-            verify_efi(esp,required('/EFI/proxmox/shimx64.efi'),peer)
-    for version in cfg['versions'][cfg['uuid'].upper()]:
+        check(reference or os.path.realpath(peer)!=os.path.realpath(esp),'ESP de referência duplicada.')
+        for name,role in [(app,'grub' if grub else 'systemd')]+([('/EFI/proxmox/shimx64.efi','shim')] if cfg['secure'] else []):
+            data=verify_efi(esp,required(name),peer)
+            manifest[name]=hashlib.sha256(data).hexdigest()
+            if cfg['secure']:
+                manifest[role]=boot_safety.signed(run,check,role,data)
+        fallback='/EFI/BOOT/BOOTX64.EFI'
+        if any(x.casefold()=='::'+fallback.casefold() for x in files):
+            data=content(fallback,32*1024**2)
+            expected='/EFI/proxmox/shimx64.efi' if cfg['secure'] else app
+            check(hashlib.sha256(data).hexdigest()==manifest[expected],'EFI fallback divergente.')
+            if cfg['secure']:
+                check(hashlib.sha256(content('/EFI/BOOT/grubx64.efi',32*1024**2)).hexdigest()==manifest[app],
+                      'GRUB fallback divergente.')
+    versions=cfg['versions'][cfg['uuid'].upper()]
+    pairs=[]
+    if grub:
+        config=content('/grub/grub.cfg').decode('utf8')
+    else:
+        entries={x.rsplit('/',1)[1].casefold() for x in files
+                 if x.lower().startswith('::/loader/entries/') and x.lower().endswith('.conf')}
+        settings=content('/loader/loader.conf').decode('utf8')
+        check(boot_safety.systemd_default(settings,entries,{'proxmox-'+v.lower()+'.conf' for v in versions}),
+              'systemd-boot default divergente.')
+    for version in versions:
         base='/' if grub else '/EFI/proxmox/'+version+'/'
         kernel=required(base+'vmlinuz-'+version)
         initrd=required(base+'initrd.img-'+version)
-        name='/grub/grub.cfg' if grub else '/loader/entries/proxmox-'+version+'.conf'
-        config=fat_read(esp,required(name),2*1024**2).decode('utf8',errors='replace')
+        pairs.append((kernel,initrd))
+        if not grub:
+            config=content('/loader/entries/proxmox-'+version+'.conf').decode('utf8')
         check(boot_pair(config,kernel,initrd,grub,root),'Configuração de arranque divergente.')
-        verify_binary(esp,kernel)
-        verify_binary(esp,initrd)
+        for path in (kernel,initrd):
+            manifest[path]=verify_binary(esp,path)
+        if cfg['secure']:
+            # Verify the exact bytes read from the ESP, never a later /boot lookup.
+            image=fat_read(esp,kernel,256*1024**2)
+            check(hashlib.sha256(image).hexdigest()==manifest[kernel],'Kernel alterado.')
+            manifest['signer/'+version]=boot_safety.signed(run,check,'kernel',image)
+    if grub:
+        check(boot_safety.grub_default(config,lambda entry:any(boot_pair(entry,k,i,True,root) for k,i in pairs)),
+              'GRUB default não verificável.')
+    return manifest
+
+
+def platform_evidence(f,cfg,paths,current=False):
+    if cfg['mode']=='BIOS':
+        result={}
+        disks=ls()
+        for uuid,esp in paths.items():
+            matches=[(disk,part) for disk in disks for part in disk.get('children',[])
+                     if '/dev/'+part['kname']==os.path.realpath(esp)]
+            check(len(matches)==1,'ESP BIOS ambígua.')
+            disk,part=matches[0]
+            check(disk['type']=='disk' and disk['pttype']=='gpt' and
+                  part['partuuid']==cfg['registered'][uuid]['partuuid'],'ESP BIOS divergente.')
+            bios=[p for p in disk['children'] if str(p.get('parttype')).lower().startswith('21686148')]
+            check(len(bios)==1 and bios[0]['size']>=4096,'EF02 ausente.')
+            for module in ('normal','part_gpt','fat','linux'):
+                fat_read(esp,'/grub/i386-pc/'+module+'.mod',4*1024**2)
+            result[uuid]=boot_safety.bios('/dev/'+disk['kname'],'/dev/'+bios[0]['kname'],check)
+        return result
+    report=run('efibootmgr','-v')
+    check(not re.search(r'(?im)^BootNext:',report),'BootNext pendente. Rever UEFI.')
+    path=('/EFI/proxmox/shimx64.efi' if cfg['secure'] else '/EFI/proxmox/grubx64.efi'
+          if cfg['loader']=='GRUB' else '/EFI/systemd/systemd-bootx64.efi')
+    if cfg['secure']:
+        mode=Path('/sys/firmware/efi/efivars/SetupMode-8be4df61-93ca-11d2-aa0d-00e098032b8c').read_bytes()
+        check(len(mode)==5 and mode[4]==0,'UEFI SetupMode inválido.')
+    result={}
+    for uuid,esp in paths.items():
+        ids,_=boot_safety.nvram(report,cfg['registered'][uuid]['partuuid'],[path],check,
+                                current and esp==f['destination']+'-part2')
+        result[uuid]=ids
+    return result
+
+
+def verify_registered(f,actual=None,target=None,current=False):
+    cfg=actual or f['boot']
+    paths={}
+    manifest={}
+    for uuid in sorted(cfg['entries']):
+        check(cfg['versions'][uuid]==f['boot']['versions'][f['boot']['uuid'].upper()],
+              'Versões divergentes entre ESP.')
+        path=f['destination']+'-part2' if uuid==target else str(UUID_DIR/uuid)
+        paths[uuid]=path
+        if uuid!=target:
+            run('fsck.fat','-n',path)
+        manifest[uuid]=verify_files(path,f,reference=uuid==f['boot']['uuid'].upper())
+    platform=platform_evidence(f,cfg,paths,current)
+    return dict(files=manifest,platform=platform)
+
+
+def unchanged_peers(baseline,observed):
+    for uuid,old in baseline['files'].items():
+        now=observed['files'].get(uuid,{})
+        # A refresh can regenerate menu text. Its selection and every entry
+        # are independently checked on each read. Binaries must remain pinned.
+        binary=lambda values:{k:v for k,v in values.items() if not k.endswith(('.conf','.cfg'))}
+        check(binary(old)==binary(now) and baseline['platform'][uuid]==observed['platform'].get(uuid),
+              'ESP de origem alterada durante a sincronização.')
+
+
+def final_boot(r,f,current=False):
+    uuid=r['facts']['esp_uuid']
+    actual=detect_boot(f['boot']['uuid'])
+    check(actual==initialized(f,uuid),'Registo ESP incompleto.')
+    online(f,r['facts']['new_guid'])
+    verified_esp(f,uuid,actual)
+    evidence=verify_registered(f,actual,uuid,current)
+    unchanged_peers(r['facts']['baseline'],evidence)
+    online(f,r['facts']['new_guid'])
+    verified_esp(f,uuid,actual)
+    return evidence
 
 
 def reconcile(r):
@@ -1471,15 +1602,8 @@ def reconcile(r):
         check(f['boot_id']==r['snapshot']['fixed']['boot_id'],'Resultado da formatação incerto após reinício.')
         record_format(r,f)
     if r['phase']=='BOOT_INITIALIZING':
-        uuid=r['facts']['esp_uuid']
-        actual=detect_boot(f['boot']['uuid'])
-        if actual==initialized(f,uuid):
-            online(f,r['facts']['new_guid'])
-            esp,_=verified_esp(f,uuid,actual)
-            verify_files(esp,f)
-            online(f,r['facts']['new_guid'])
-            verified_esp(f,uuid,actual)
-            ledger.advance(r,'COMPLETE')
+        evidence=final_boot(r,f)
+        ledger.advance(r,'BOOT_VERIFIED',evidence=evidence,verified_session=f['boot_id'])
 
 
 def boot_phrase(f):
@@ -1504,6 +1628,7 @@ def next_action(r):
     check(phase in ('BOOT_PENDING','ESP_FORMATTED'),
           'Resultado incerto. Rever manualmente.')
     online(f,r['facts']['new_guid'])
+    check(verify_registered(f)==r['facts']['baseline'],'Origem de arranque alterada.')
     if phase=='BOOT_PENDING':
         preboot(f)
         return 'format',boot_phrase(f),f
@@ -1528,6 +1653,41 @@ def observation(pool):
         return tr('unknown')
 
 
+def boot_report(out,r,issue):
+    out.update(independent='PENDING',verified=list(r['facts']['evidence']['files']))
+    if (ledger.ROOT/'active').read_text().strip()!=r['id'] or Path('/proc/sys/kernel/random/boot_id').read_text().strip()==r['facts']['verified_session']:
+        return
+    try:
+        f=current_fixed(r)
+        check(final_boot(r,f,current=True)==r['facts']['evidence'],'Evidência alterada.')
+        out.update(source=f['origin']['serial'],target=f['target_ref'],phrase='BOOT '+f['target_ref'],
+                   sourceKind=f['origin']['kind'],targetKind=f['target_kind'],
+                   action='attest',token=r['id'],keep=protected_ids(f)[0])
+        if issue:
+            out['attestation']=challenge('attest',r['id'],[r,f],LANG)
+    except (Stop,OSError,subprocess.TimeoutExpired) as exc:
+        out.update(blocked=diagnostic(str(exc)),independent='REVIEW')
+
+
+def attest(data):
+    # Records an explicit root@pam statement only. Never dispatch a writer.
+    with lock():
+        check(ledger.active() is None,'Outra operação.')
+        token=valid(r'[0-9a-f]{32}',data['token'])
+        r=ledger.read(token)
+        check(r['phase']=='BOOT_VERIFIED' and (ledger.ROOT/'active').read_text().strip()==token,
+              'Operação diferente.')
+        f=current_fixed(r)
+        check(f['topology']['pool']==data['pool'] and f['boot_id']!=r['facts']['verified_session'],
+              'Reinício independente por confirmar.')
+        consume(data['proof'],'attest',token,[r,f],LANG)
+        confirm_serials(r['snapshot'],data['source'],data['target'])
+        check(data['ack']=='1' and data['confirm']=='BOOT '+f['target_ref'],'Confirmação inválida.')
+        check(final_boot(r,f,current=True)==r['facts']['evidence'],'Evidência alterada.')
+        ledger.advance(r,'COMPLETE',operator_session=f['boot_id'])
+        audit_step(token,'BOOT · root@pam')
+
+
 def review(pool,issue=True):
     valid(POOL,pool)
     out=dict(node=NODE,pool=pool,lang=LANG,status='',ready=False,pending=False,
@@ -1549,8 +1709,17 @@ def review(pool,issue=True):
                 out.update(status=tr('busy') if busy else observation(pool),pending=busy)
                 old=[x for x in ledger.records() if x['snapshot']['fixed']['topology']['pool']==pool]
                 if old and not busy:
-                    last=max(old,key=lambda x:x['events'][-1]['at'])
+                    guid=run('zpool','get','-Ho','value','guid',pool)
+                    old=[r for r in old if r['snapshot']['fixed']['topology']['guid']==guid
+                         and r['snapshot']['fixed']['node']==NODE]
+                    if not old:
+                        return out
+                    last=max(old,key=lambda x:(x['events'][-1]['at'],ledger.path_for(x['id']).stat().st_mtime_ns))
                     out.update(phase=last['phase'],operation=last['id'])
+                    if last['phase']=='BOOT_VERIFIED':
+                        boot_report(out,last,issue)
+                    elif last['phase']=='COMPLETE' and last['snapshot']['fixed']['profile']=='boot':
+                        out['independent']='OPERATOR_CONFIRMED' if last['facts'].get('operator_session') else 'LEGACY_UNVERIFIED'
                     if last['events'][-1].get('reason'):
                         out['execution']=last['events'][-1]['reason']
                 return out
@@ -1591,6 +1760,8 @@ def review(pool,issue=True):
                     out.update(phase=r['phase'],lastChange=event['at'],elapsed=0,worker=event['worker'])
                 if r['phase'] in ledger.TERMINAL:
                     out.update(pending=False,phase=r['phase'])
+                    if r['phase']=='BOOT_VERIFIED':
+                        out.update(independent='PENDING',verified=list(r['facts']['evidence']['files']))
                     return out
                 if r['phase']=='RESILVERING':
                     out.update(phase=r['phase'],blocked=tr('busy'))
@@ -1612,9 +1783,14 @@ def review(pool,issue=True):
                 out.update(blocked=diagnostic(str(exc)))
                 if r['phase'] in ('GPT_WRITING','REPLACE_SUBMITTING','ESP_FORMATTING','BOOT_INITIALIZING'):
                     out['uncertain']=True
+                event=r['events'][-1]
+                if r['phase']=='BOOT_INITIALIZING' and event.get('execution')=='EXITED' and event['exitCode']!=0:
+                    out.update(reviewOnly=True,token=r['id'],phrase='CHECK '+f['target_ref'])
+                    if issue:
+                        out['reviewProof']=challenge('recheck',r['id'],[r,current_fixed(r)],LANG)
             out['phase']=r['phase']
             return out
-    except (ledger.JournalError,ValueError,OSError,KeyError):
+    except (ledger.JournalError,ValueError,OSError,KeyError,Stop,subprocess.TimeoutExpired):
         out.update(pending=True,phase='NEEDS_REVIEW',blocked=tr('check'),ready=False)
         return out
 
@@ -1641,6 +1817,7 @@ def boot(token,web=None):
         if action=='replace':
             submit_replace(r)
             return
+        check(verify_registered(f)==r['facts']['baseline'],'ESP de origem alterada.')
         if action=='format':
             esp,part=preboot(f)
             def before_format():
@@ -1651,13 +1828,14 @@ def boot(token,web=None):
             record_format(r,f)
         uuid=r['facts']['esp_uuid']
         esp,part=verified_esp(f,uuid)
+        check(verify_registered(f)==r['facts']['baseline'],'ESP de origem alterada antes do init.')
         def before_init():
             online(f,r['facts']['new_guid'])
             check(verified_esp(f,uuid)==(esp,part),'ESP alterada.')
         mode=['grub'] if f['boot']['loader']=='GRUB' else []
         write_step(r,'BOOT_INITIALIZING',esp,('proxmox-boot-tool','init',esp,*mode),before_init,part)
         reconcile(r)
-        check(r['phase']=='COMPLETE','Inicialização pendente. Rever manualmente.')
+        check(r['phase']=='BOOT_VERIFIED','Inicialização pendente. Rever manualmente.')
         audit_step(r['id'],'ESP OK · '+boot_label(f['boot'])+' → '+tr('check'))
 
 
@@ -1704,10 +1882,28 @@ def api():
     confirmations={'pool','token','confirm','source','target','ack'}
     fields={'inventory':{'pool','leaf'},'plan':{'pool','leaf','dest','tag','choice'},
             'authorize':confirmations,'apply':confirmations|{'proof'},'status':{'pool'},
-            'boot':confirmations|{'proof'}}
+            'boot':confirmations|{'proof'},'attest':confirmations|{'proof'},'recheck':confirmations|{'proof'}}
     check(op in fields and set(data)==(fields[op] | {'node','op','lang'}) and
           all(isinstance(v,str) for v in data.values()) and data['lang']==LANG,'Pedido inválido.')
     pool=valid(POOL,data['pool'])
+    if op=='recheck':
+        with lock():
+            r=boot_record(data['token'],pool)
+            event=r['events'][-1]
+            check(r['phase']=='BOOT_INITIALIZING' and event.get('execution')=='EXITED' and
+                  event['exitCode']!=0,'Revisão indisponível.')
+            f=current_fixed(r)
+            consume(data['proof'],'recheck',r['id'],[r,f],LANG)
+            confirm_serials(r['snapshot'],data['source'],data['target'])
+            check(data['ack']=='1' and data['confirm']=='CHECK '+f['target_ref'],'Confirmação inválida.')
+            evidence=final_boot(r,f)
+            ledger.advance(r,'BOOT_VERIFIED',evidence=evidence,verified_session=f['boot_id'],
+                           reviewed_exit=event['exitCode'])
+            audit_step(r['id'],'ESP · root@pam')
+        return
+    if op=='attest':
+        attest(data)
+        return
     if op=='inventory':
         out=inventory(pool,data['leaf'])
     elif op=='plan':

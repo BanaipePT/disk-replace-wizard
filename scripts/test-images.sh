@@ -35,6 +35,8 @@ def put(name,data):
     temp=base/'content'
     temp.write_bytes(data)
     run('mcopy','-o','-i',esp,str(temp),'::/'+name)
+# PE fixtures are intentionally unsigned. The separate firmware job exercises Secure Boot.
+backend.boot_safety.signed=lambda *args: 'synthetic-only'
 app=bytearray(1024)
 app[:2]=b'MZ'
 app[60]=64
@@ -56,6 +58,7 @@ for name in ('vmlinuz-test','initrd.img-test'):
     for folder in ('','EFI/proxmox/test/'):
         put(folder+name,data)
 put('grub/grub.cfg',b'menuentry "PVE" {\n linux /vmlinuz-test root=ZFS=lab/ROOT/node\n initrd /initrd.img-test\n}\n')
+put('loader/loader.conf',b'default proxmox-*\n')
 put('loader/entries/proxmox-test.conf',b'linux /EFI/proxmox/test/vmlinuz-test\ninitrd /EFI/proxmox/test/initrd.img-test\noptions root=ZFS=lab/ROOT/node\n')
 import shutil
 backend.UUID_DIR=base

@@ -51,4 +51,9 @@ is($go->({node=>'lab-01',op=>'apply'}),'UPID_mock','worker launched');
 is($PVE::Tools::received->{_worker},'UPID:lab-01:mock:','server UPID passed to journal');
 ok(!exists $m->{parameters}->{properties}->{_worker},'UPID outside client schema');
 eval {$go->({%$req,_worker=>'UPID:other:'})}; like($@,qr/reserved/,'reject external UPID');
+for my $op (qw(attest recheck)) {
+    is($go->({node=>'lab-01',op=>$op}),'UPID_mock','async '.$op);
+    local $PVE::RPCEnvironment::user='user@pve';
+    eval {$go->({node=>'lab-01',op=>$op})}; like($@,qr/root\@pam only/,'denied '.$op);
+}
 done_testing();

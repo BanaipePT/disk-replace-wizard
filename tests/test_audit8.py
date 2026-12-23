@@ -196,8 +196,12 @@ def bad_loader(name,offset):
             # Even identical malformed copies must fail structural validation.
             w.peer_files[path]=bytes(broken)
         with self.assertRaises(z.Stop): self.flow()
-        self.assertEqual(w.web('status')['phase'],'BOOT_INITIALIZING')
-        self.assertEqual(len(w.writes),4)
+        if offset==600:
+            self.assertEqual(w.web('status')['phase'],'BOOT_INITIALIZING')
+            self.assertEqual(len(w.writes),4)
+        else:
+            self.assertEqual(w.writes,[])
+            self.assertIsNone(z.ledger.active())
     return trial
 
 

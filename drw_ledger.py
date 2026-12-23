@@ -10,8 +10,8 @@ import tempfile
 import time
 
 ROOT = Path('/var/lib/disk-replace-wizard')
-VERSION = 1
-TERMINAL = {'COMPLETE', 'CANCELLED'}
+VERSION = 2
+TERMINAL = {'COMPLETE', 'CANCELLED','BOOT_VERIFIED'}
 EDGES = {
     'PREPARED': {'GPT_WRITING','REPLACE_SUBMITTING','CANCELLED'},
     'GPT_WRITING': {'GPT_VERIFIED','CANCELLED'},
@@ -22,7 +22,8 @@ EDGES = {
     'BOOT_PENDING': {'ESP_FORMATTING'},
     'ESP_FORMATTING': {'ESP_FORMATTED','BOOT_PENDING'},
     'ESP_FORMATTED': {'BOOT_INITIALIZING'},
-    'BOOT_INITIALIZING': {'BOOT_INITIALIZING','COMPLETE','ESP_FORMATTED'},
+    'BOOT_INITIALIZING': {'BOOT_INITIALIZING','COMPLETE','ESP_FORMATTED','BOOT_VERIFIED'},
+    'BOOT_VERIFIED': {'COMPLETE'},
 }
 
 class JournalError(RuntimeError):
@@ -85,7 +86,7 @@ def read(operation):
         envelope = json.loads(path.read_bytes())
         record = envelope['record']
         require(hashlib.sha256(encode(record)).hexdigest() == envelope['digest'])
-        require(record['id']==operation and record['version']==VERSION)
+        require(record['id']==operation and record['version'] in (1,VERSION))
         require(record['snapshot']['fixed']['profile'] in ('boot','data'))
         require(record['snapshot']['fixed']['topology']['pool'])
         require(isinstance(record['facts'],dict) and isinstance(record['events'],list))
@@ -99,6 +100,19 @@ def read(operation):
                 require(event['phase'] in WRITING and state in ('STARTED','EXITED','UNKNOWN'))
                 require(type(event['writer']) is int and event['writer']>0)
                 require(type(event['exitCode']) is int if state=='EXITED' else event['exitCode'] is None)
+            if record['version']==VERSION:
+                phase=event['phase']
+                profile=record['snapshot']['fixed']['profile']
+                facts=record['facts']
+                require(phase!=last)
+                if phase=='BOOT_VERIFIED':
+                    require(profile=='boot' and facts['verified_session'] and
+                            facts['esp_uuid'] in facts['evidence']['files'] and
+                            set(facts['evidence']['files'])==set(facts['evidence']['platform']))
+                if phase=='COMPLETE':
+                    require((profile=='data' and last=='ZFS_VERIFIED') or
+                            (profile=='boot' and last=='BOOT_VERIFIED' and facts['operator_session']
+                             and facts['operator_session']!=facts['verified_session']))
             last=event['phase']
         require(last and last==record['phase'])
         return record
@@ -166,12 +180,18 @@ def advance(record, phase, worker=None, **facts):
                 if prior['phase']==phase:
                     require('execution' not in prior and index+1<len(record['events'])
                             and record['events'][index+1].get('refusal')==phase)
+        if phase=='BOOT_VERIFIED':
+            require(record['snapshot']['fixed']['profile']=='boot' and facts.get('verified_session')
+                    and facts.get('evidence',{}).get('files') and facts['evidence'].get('platform'))
         if phase=='COMPLETE':
             profile=record['snapshot']['fixed']['profile']
-            require((profile,record['phase']) in (('data','ZFS_VERIFIED'),('boot','BOOT_INITIALIZING')))
+            require((profile,record['phase']) in (('data','ZFS_VERIFIED'),('boot','BOOT_VERIFIED')))
+            if profile=='boot':
+                require(facts.get('operator_session') and facts['operator_session']!=record['facts']['verified_session'])
         previous=record['events'][-1]
         if previous.get('execution')=='EXITED':
-            require(previous['exitCode']==0)
+            require(previous['exitCode']==0 or
+                    (phase=='BOOT_VERIFIED' and facts.get('reviewed_exit')==previous['exitCode']))
         if record['phase'] in WRITING and phase in ('CANCELLED','GPT_VERIFIED','BOOT_PENDING','ESP_FORMATTED'):
             if (record['phase'],phase) not in (('GPT_WRITING','GPT_VERIFIED'),('ESP_FORMATTING','ESP_FORMATTED')):
                 require('refused_before_submission' in facts)
