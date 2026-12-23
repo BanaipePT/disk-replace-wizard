@@ -35,8 +35,12 @@ cp packaging/index.html _site/
 mkdir -p _site/apt/{pool/main,dists/beta/main/binary-amd64}
 if [[ $1 == --test ]]; then
     gpg --batch --export "$fingerprint" > _site/apt/archive.gpg
+    {
+        sed -n '1,/^Signed-By:$/p' packaging/disk-replace-wizard.sources
+        gpg --batch --armor --export "$fingerprint" | sed -e 's/^$/./' -e 's/^/ /'
+    } > _site/apt/disk-replace-wizard.sources
 else
-    cp packaging/archive.gpg _site/apt/
+    cp packaging/archive.gpg packaging/disk-replace-wizard.sources _site/apt/
 fi
 cp "dist/$deb" _site/apt/pool/main/
 cd _site/apt

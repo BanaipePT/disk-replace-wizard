@@ -32,31 +32,48 @@ The package runs on the node. It registers a protected API route, prepares a tem
 
 ## Install
 
-### 1. Download and verify
+### 1. Configure the signed beta channel
 
-Download the two assets from the [pre-release](https://github.com/BanaipePT/disk-replace-wizard/releases/tag/v0.6.0-beta) or run the following command with GitHub CLI. Transfer both files to an empty directory on the lab node.
+The [APT archive](https://banaipept.github.io/disk-replace-wizard/) is a third-party repository for amd64 lab nodes with APT 2.4 or newer. The deb822 source embeds a public key restricted to this repository. Compare the source file digest or key fingerprint with a copy received separately. Run as root on the intended test node.
 
-```bash
-gh release download v0.6.0-beta --repo BanaipePT/disk-replace-wizard \
-  --pattern 'disk-replace-wizard_0.6.0-beta_all.deb' --pattern SHA256SUMS
-```
-
-On the node, review the checksum and package information. The checksum detects corruption. The local package is unsigned.
+APT signing fingerprint · `95F8 94A1 FDBB 5F99 E57C 7C7E 193D 1E4D 39B5 B36D`
 
 ```bash
-sha256sum -c SHA256SUMS &&
-dpkg-deb --info ./disk-replace-wizard_0.6.0-beta_all.deb
+(
+  set -eu
+  src=$(mktemp)
+  trap 'rm -f -- "$src"' EXIT
+  curl -fsSL https://banaipept.github.io/disk-replace-wizard/apt/disk-replace-wizard.sources -o "$src"
+  echo "f11d7b93ba01a1323d914afd18e8931780a3d077065ccb7ad93d6b8c9e9a7fb0  $src" | sha256sum -c -
+  install -m 0644 "$src" /etc/apt/sources.list.d/disk-replace-wizard.sources
+  apt update
+  apt-cache policy disk-replace-wizard
+)
 ```
 
 ### 2. Install and check compatibility
 
-Finish any pending replacement or boot work first. Remove older editions with their own uninstallers. Use a root session over SSH or an independent management console. Run from the directory containing the verified assets.
+Finish outstanding replacements and boot work first. Back up the journal and use an independent console. Disable the previous add-on in a maintenance window before upgrading. An upgrade can restart management services. Remove unrelated legacy editions with their own uninstallers. Review the candidate version before installing.
 
 ```bash
-sha256sum -c SHA256SUMS &&
-apt install ./disk-replace-wizard_0.6.0-beta_all.deb &&
+apt install disk-replace-wizard &&
 disk-replace-wizard-plugin check
 ```
+
+Future updates from this channel appear after `apt update`. Use `apt install --only-upgrade disk-replace-wizard` during maintenance. Repeat the check and activation after a package upgrade. To stop following this channel, remove only `/etc/apt/sources.list.d/disk-replace-wizard.sources` and refresh the package index.
+
+#### Manual installation from a signed release
+
+The [pre-release](https://github.com/BanaipePT/disk-replace-wizard/releases/tag/v0.6.0-beta) provides the signed Debian archive, detached signatures, manifest, and two public keys. The APT key is persistent. A separate one-time signing key authenticates the release. Use an independently verified release fingerprint and a trusted copy of the verification script. Alternatively verify the GitHub build attestation with a recent GitHub CLI before transferring the verified binary. Local builds from `scripts/package.sh` are unsigned.
+
+```bash
+gh release download v0.6.0-beta -R BanaipePT/disk-replace-wizard -D verified
+cd verified
+gh attestation verify disk-replace-wizard_0.6.0-beta_all.deb -R BanaipePT/disk-replace-wizard --source-ref refs/tags/v0.6.0-beta
+bash ../scripts/verify-release.sh "$TRUSTED_RELEASE_FINGERPRINT"
+```
+
+On the node, review `dpkg-deb --info ./disk-replace-wizard_0.6.0-beta_all.deb` and install the verified file with `apt install ./disk-replace-wizard_0.6.0-beta_all.deb`. Run `disk-replace-wizard-plugin check` before activation.
 
 ### 3. Activate in a maintenance window
 
@@ -77,6 +94,8 @@ Existing partitions, partition tables and filesystem signatures block a new repl
 
 ## Operate
 
+A reused port can identify a current occupant without proving it is the failed member. Confirm the original ZFS GUID in that case. The server checks physical overlap with healthy members and repeats phase checks after acquiring cooperative locks. A refusal before submission is recorded separately from a lost reply. A reservation is local and cannot serialize external ZFS changes.
+
 1. Open **Node → Disks → ZFS → Pool details**. Select the failed leaf and choose **Replace disk**. The labels follow the active language.
 2. Inspect both disks and the healthy member. Choose the destination, then simulate. An empty signature scan cannot prove that the disk contains no valuable data.
 3. Enter both identifiers and the exact pool/GUID phrase. Verify the planned destination again in the final prompt. The plan lasts ten minutes and the short-lived authorization lasts at most two minutes.
@@ -85,7 +104,7 @@ Existing partitions, partition tables and filesystem signatures block a new repl
 
 ### Recover a disconnected operation
 
-Open **Status and boot** or run `disk-replace-wizard status rpool` with the affected pool name. Review the operation ID, pool, task UPID when available, last transition time and raw ZFS state. Elapsed time measures the age of a phase. A running process does not prove progress. Refreshing status may record new observations, but never submits a disk write.
+Open **Status and boot** or run `disk-replace-wizard status rpool` with the affected pool name. Review the operation ID, pool, task UPID when available, last transition time and raw ZFS state. Elapsed time measures the age of a phase. The worker samples its direct child's Linux I/O counters every five seconds. STALLED means no observed change for at least 120 seconds. UNKNOWN means the sample is unavailable or stale. Subprocess activity may be invisible. Neither condition kills a command or authorizes another write. A running process does not prove progress. Refreshing status may record new observations, but never submits a disk write.
 
 | Last known state | Next step |
 | --- | --- |
@@ -178,7 +197,7 @@ bash scripts/package.sh &&
 (cd dist && sha256sum -c SHA256SUMS)
 ```
 
-The [workflow](.github/workflows/build.yml) tests the main branch and pull requests, then builds and inspects the package. The badge tracks the main branch. A push of the exact beta tag to the original public repository publishes the verified package and checksum as a pre-release. The internal Debian version `0.6.0~beta` sorts before the stable version.
+The [workflow](.github/workflows/build.yml) tests the main branch and pull requests, then builds and inspects the package. The badge tracks the main branch. A push of the exact beta tag to the original public repository publishes the verified package and checksum as a pre-release. Only the approved tag can use the archive signing environment. See [release operations](docs/PUBLISHING.md). The internal Debian version `0.6.0~beta` sorts before the stable version.
 
 ## License and branding
 

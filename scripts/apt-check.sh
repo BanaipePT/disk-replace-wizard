@@ -14,12 +14,21 @@ case "${1:-}" in
     *) exit 2 ;;
 esac
 mkdir -p "$tmp/lists/partial" "$tmp/cache/archives/partial"
-printf 'deb [arch=amd64 signed-by=%s/archive.gpg] %s beta main\n' "$tmp" "$url" > "$tmp/test.list"
-args=(-o "Dir::Etc::sourcelist=$tmp/test.list" -o Dir::Etc::sourceparts=- -o "Dir::State::lists=$tmp/lists"
+source_file="$tmp/drw.sources"
+if [[ $1 == --live ]]; then
+        curl --fail --silent --show-error --retry 3 "$url/disk-replace-wizard.sources" -o "$source_file"
+        cmp packaging/disk-replace-wizard.sources "$source_file"
+    else
+        sed "s|^URIs: .*|URIs: $url/|" _site/apt/disk-replace-wizard.sources > "$source_file"
+fi
+args=(-o "Dir::Etc::sourcelist=$source_file"  -o Dir::Etc::sourceparts=- -o "Dir::State::lists=$tmp/lists"
       -o "Dir::Cache=$tmp/cache" -o APT::Get::List-Cleanup=0 -o Acquire::Languages=none -o APT::Update::Error-Mode=any)
 cd "$tmp"
 apt-get "${args[@]}" update
 apt-cache "${args[@]}" policy disk-replace-wizard
 apt-get "${args[@]}" download 'disk-replace-wizard=0.6.0~beta'
-cmp "$deb" "$root/dist/$deb"
+shopt -s nullglob
+downloaded=(disk-replace-wizard_*.deb)
+[[ ${#downloaded[@]} == 1 ]]
+cmp "${downloaded[0]}" "$root/dist/$deb"
 echo "APT authenticated and retrieved identical package from $url"

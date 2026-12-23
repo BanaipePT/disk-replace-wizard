@@ -49,17 +49,13 @@ if [ -d /run/systemd/system ]; then systemctl daemon-reload; fi
         write('usr/lib/systemd/system/disk-replace-wizard-render.service',(HERE/'disk-replace-wizard-render.service').read_bytes())
         for cmd,file in [('disk-replace-wizard-plugin','install.py'),('disk-replace-wizard','replacement.py')]:
             write('usr/sbin/'+cmd,'#!/bin/sh\nexec /usr/bin/python3 -I /usr/lib/disk-replace-wizard/'+file+' "$@"\n',0o755)
-        # Keep repository owner names and remote badge URLs out of the installed docs.
+        # Keep remote badges out of the installed README.
         readme=(HERE/'README.md').read_text(encoding='utf-8')
         offline='''# Disk Replace Wizard
 
-See GUIDE.pt-PT.md for instructions in Portuguese. Use the release assets
-and checksums from your trusted repository. This package is unsigned.
+See GUIDE.pt-PT.md for signed APT setup and installation instructions.
 
-'''
-        offline+='## Install'+readme.split('## Install',1)[1].split('## Build and test',1)[0]
-        offline=offline.split('### 1. Download',1)[0]+offline[offline.index('On the node, review'):]
-        offline=offline.replace('### 2. Install','### 1. Install').replace('### 3. Activate','### 2. Activate')
+''' + '### 3. Activate'+readme.split('### 3. Activate',1)[1].split('## Build and test',1)[0]
         offline=offline.replace('Read the [validation scope](docs/VALIDATION.md).','See docs/VALIDATION.md.')
         write('usr/share/doc/disk-replace-wizard/README.md',offline)
         for doc in ('GUIDE.pt-PT.md','SECURITY.md','LICENSE','BRANDING.md','RELEASE.md','docs/VALIDATION.md','docs/logo.svg'):

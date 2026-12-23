@@ -8,18 +8,39 @@ O pacote instala o assistente no nó Proxmox VE. A interface é servida pelo pve
 
 ## 1. Instalação
 
-Guarda o ficheiro `disk-replace-wizard_0.6.0-beta_all.deb` e o manifesto `SHA256SUMS` da mesma versão em `/root`. Podes compilar o pacote com as instruções do README. O pacote é uma compilação local sem assinatura de repositório. Revê os ficheiros e usa uma sessão de manutenção por SSH ou consola de gestão remota, com uma segunda via de recuperação disponível.
+### Repositório APT público
 
-Se já existir outra edição do assistente, termina todas as operações, incluindo o arranque pendente, e remove a edição anterior com o respetivo desinstalador. Confirma que a interface original funciona antes de continuar. Nunca atives duas edições ao mesmo tempo.
+Este canal beta independente destina-se a nós de laboratório amd64 com APT 2.4 ou posterior. O ficheiro de configuração inclui a chave pública restrita a esta origem. Verifica a impressão digital ou o hash por um canal independente antes de confiar na chave.
 
-Instala primeiro sem ativar a extensão.
+Chave APT · `95F8 94A1 FDBB 5F99 E57C 7C7E 193D 1E4D 39B5 B36D`
+
+Em cada nó de teste, como root, configura a origem uma única vez.
 
 ```bash
-cd /root
-sha256sum -c SHA256SUMS &&
-apt install ./disk-replace-wizard_0.6.0-beta_all.deb &&
+(
+  set -eu
+  src=$(mktemp)
+  trap 'rm -f -- "$src"' EXIT
+  curl -fsSL https://banaipept.github.io/disk-replace-wizard/apt/disk-replace-wizard.sources -o "$src"
+  echo "f11d7b93ba01a1323d914afd18e8931780a3d077065ccb7ad93d6b8c9e9a7fb0  $src" | sha256sum -c -
+  install -m 0644 "$src" /etc/apt/sources.list.d/disk-replace-wizard.sources
+  apt update
+  apt-cache policy disk-replace-wizard
+)
+```
+
+Confirma a versão candidata. Antes de instalar ou atualizar, conclui as operações de substituição e arranque, preserva o histórico e usa uma consola independente. Se uma versão anterior estiver ativa, desativa-a numa janela de manutenção. A atualização pode reiniciar serviços de gestão. Remove edições antigas com nomes diferentes antes de ativar esta extensão.
+
+```bash
+apt install disk-replace-wizard &&
 disk-replace-wizard-plugin check
 ```
+
+Para consultar atualizações futuras usa `apt update` e `apt-cache policy disk-replace-wizard`. Para atualizar só o assistente, usa `apt install --only-upgrade disk-replace-wizard`. Repete a verificação e a ativação. Para deixar de acompanhar este canal, remove apenas `/etc/apt/sources.list.d/disk-replace-wizard.sources` e executa `apt update`.
+
+### Alternativa com o pacote avulso
+
+O pacote `disk-replace-wizard_0.6.0-beta_all.deb` da release tem assinatura OpenPGP incorporada e uma assinatura externa. A chave `release-key.asc` é exclusiva da release. A chave `archive.gpg` assina os índices APT. Com uma cópia fidedigna do repositório, descarrega os ficheiros da release para uma pasta vazia e executa aí `bash /caminho/scripts/verify-release.sh "$TRUSTED_RELEASE_FINGERPRINT"` antes de instalar. Usa a impressão digital da release recebida separadamente. Consulta também a verificação de proveniência no README. Depois de verificar, instala com `apt install ./disk-replace-wizard_0.6.0-beta_all.deb` e executa `disk-replace-wizard-plugin check`.
 
 O comando check verifica a estrutura da instalação, ficheiros, ferramentas, acesso à classe de API, registo da rota numa invocação isolada do pvesh e comandos de arranque reconhecidos. Só avança se terminar com sucesso. Um ensaio opcional sem escrever nas partições está disponível com `disk-replace-wizard --lang pt-PT preview`.
 
@@ -60,6 +81,8 @@ O idioma é obtido a partir de PVELangCookie, depois Proxmox.defaultLang, língu
 | Disco presente sem série e com WWN | WWN completo |
 | Destino sem série e sem WWN | Referência persistente elegível ou porta by-path completa, com controlo da associação ao disco e diskseq |
 | Identificação ambígua, duplicada ou apenas /dev/sdX | Operação bloqueada |
+
+Se a porta antiga já estiver ocupada, a ficha separa a unidade atual do membro avariado. Confirma o GUID do membro quando faltar prova da sua identidade física. O servidor rejeita sobreposições entre origem, destino e membros saudáveis e repete as verificações de topologia dentro da reserva. «Sem assinaturas conhecidas» não exclui a existência de dados.
 
 A porta by-path identifica a ligação física. Não identifica permanentemente o SSD. Confirma a baía e a cablagem no local. Não mexas em discos, controladoras ou atribuições de VMs durante a operação. O assistente volta a verificar a identidade, o identificador da ligação, o nó, o arranque atual, os GUIDs, o modelo, a geometria e a topologia. Uma troca física entre uma verificação e a abertura de um dispositivo por outra ferramenta continua a ser possível.
 
@@ -109,7 +132,7 @@ A integração é local, experimental e não pertence ao catálogo oficial do Pr
 
 O registo em `/var/lib/disk-replace-wizard` é reservado a root. Guarda identificadores dos dispositivos e o histórico das fases, separado das autorizações temporárias. É preservado na remoção do pacote. A perda do sistema de ficheiros raiz pode também destruir o registo. O bloqueio cooperativo e a sondagem de acesso exclusivo não impedem todas as escritas externas ou a remoção física.
 
-Abre **Estado e arranque** ou consulta `disk-replace-wizard status rpool`, substituindo `rpool` pelo nome correto. Compara o identificador da tarefa, a fase e o estado de ZFS. O tempo apresentado mede a duração da fase. Uma tarefa ativa pode estar bloqueada. A atualização consulta o armazenamento e regista as observações sem repetir escritas nos discos.
+Abre **Estado e arranque** ou consulta `disk-replace-wizard status rpool`, substituindo `rpool` pelo nome correto. Compara o identificador da tarefa, a fase e o estado de ZFS. O tempo apresentado mede a duração da fase. O processo de escrita é observado a cada cinco segundos. STALLED sinaliza 120 segundos sem mudança observada nos contadores de E/S do processo direto. A atividade dos subprocessos pode escapar à medição. UNKNOWN indica uma amostra ausente ou desatualizada. O alerta não interrompe nem repete a escrita. Uma recusa antes do envio fica registada separadamente de uma perda de resposta. A atualização consulta o armazenamento e regista as observações sem repetir escritas nos discos.
 
 - Em `GPT_WRITING`, o assistente valida a tabela existente. Em `GPT_VERIFIED`, pode pedir nova confirmação apenas para o replace.
 - Em `REPLACE_SUBMITTING` ou `RESILVERING`, verifica a tarefa e os membros da pool. Não repitas a substituição.
