@@ -1,16 +1,21 @@
 #!/usr/bin/env bash
-# Only retain packages previously published to this APT channel.
+# Retain only packages already published to this APT channel.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-file=disk-replace-wizard_0.6.0-beta_all.deb
-digest=1f793d2445f19df315f092838bb41f8910121a0c71b58d0f37e99cc64a55827a
-case ${1:-} in
-    --fetch)
-        mkdir -p previous
-        curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 \
-          "https://github.com/BanaipePT/disk-replace-wizard/releases/download/v0.6.0-beta/$file" -o "previous/$file"
-        ;;
-    --check) ;;
-    *) exit 2 ;;
-esac
-printf '%s  %s\n' "$digest" "previous/$file" | sha256sum -c -
+for version in 0.6.0 0.7.0; do
+    file=disk-replace-wizard_${version}-beta_all.deb
+    case $version in
+        0.6.0) digest=1f793d2445f19df315f092838bb41f8910121a0c71b58d0f37e99cc64a55827a ;;
+        0.7.0) digest=0d6f8e81a3c913bac05e588db23c0628a1ca65ed131cc06c2eae1089d8434903 ;;
+    esac
+    case ${1:-} in
+        --fetch)
+            mkdir -p previous
+            curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 \
+              "https://github.com/BanaipePT/disk-replace-wizard/releases/download/v$version-beta/$file" -o "previous/$file"
+            ;;
+        --check) ;;
+        *) exit 2 ;;
+    esac
+    printf '%s  %s\n' "$digest" "previous/$file" | sha256sum -c -
+done

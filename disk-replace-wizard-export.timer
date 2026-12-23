@@ -1,0 +1,10 @@
+[Unit]
+Description=Periodically copy Disk Replace Wizard records to the private export volume
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=1min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

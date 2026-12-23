@@ -307,7 +307,7 @@ class Recovery(unittest.TestCase):
     def test_permissions_fail_closed(self):
         w=self.w
         marker=z.BASE/'lab-writes'
-        z.ledger.atomic(marker,b'v0.7.0-beta\n')
+        z.ledger.atomic(marker,b'v0.8.0-beta\n')
         self.assertTrue(w.real_lab(z.BASE))
         marker.chmod(0o644)
         with self.assertRaises(z.ledger.JournalError): w.real_lab(z.BASE)

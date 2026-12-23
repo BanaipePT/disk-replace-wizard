@@ -187,4 +187,4 @@ def lab_enabled(base):
     if not marker.exists():
         return False
     validate(marker)
-    return marker.read_bytes()==b'v0.7.0-beta\n'
+    return marker.read_bytes()==b'v0.8.0-beta\n'

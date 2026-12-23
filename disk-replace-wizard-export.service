@@ -1,0 +1,14 @@
+[Unit]
+Description=Export validated Disk Replace Wizard recovery records
+RequiresMountsFor=/mnt/disk-replace-wizard-export
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/disk-replace-wizard-plugin export
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/mnt/disk-replace-wizard-export
+TimeoutStartSec=90

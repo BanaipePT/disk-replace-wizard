@@ -5,10 +5,10 @@ export LC_ALL=C
 umask 077
 scripts=$(cd "$(dirname "$0")" && pwd)
 cd "${1:?Supply the directory containing the unsigned build}"
-deb=disk-replace-wizard_0.7.0-beta_all.deb
+deb=disk-replace-wizard_0.8.0-beta_all.deb
 test ! -e release-key.asc
 [[ $(ar t "$deb") == $'debian-binary\ncontrol.tar.xz\ndata.tar.xz' ]]
-[[ $(dpkg-deb -f "$deb" Version) == '0.7.0~beta' ]]
+[[ $(dpkg-deb -f "$deb" Version) == '0.8.0~beta' ]]
 printf '%s  %s\n' "$(sha256sum "$deb" | cut -d' ' -f1)" "$deb" | cmp - SHA256SUMS
 tmp=$(mktemp -d)
 export GNUPGHOME="$tmp"
@@ -18,7 +18,7 @@ cleanup_signing_home() {
 }
 trap cleanup_signing_home EXIT
 gpg --no-options --batch --pinentry-mode loopback --passphrase '' --quick-generate-key \
-    'Disk Replace Wizard v0.7.0-beta (single release)' rsa3072 sign 0
+    'Disk Replace Wizard v0.8.0-beta (single release)' rsa3072 sign 0
 fingerprint=$(gpg --batch --with-colons --list-secret-keys | awk -F: '$1=="fpr"{print $10}')
 [[ "$fingerprint" =~ ^[0-9A-F]{40}$ ]]
 gpg --batch --armor --export "$fingerprint" > release-key.asc

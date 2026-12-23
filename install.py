@@ -4,6 +4,7 @@ import argparse
 import contextlib
 import fcntl
 import gzip
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -22,6 +23,8 @@ ROOT=Path('/usr/lib/disk-replace-wizard')
 HERE=Path(__file__).resolve().parent
 RUNTIME=Path('/run/disk-replace-wizard-ui')
 STATE=Path('/run/disk-replace-wizard')
+DISABLED=Path('/etc/disk-replace-wizard.disabled')
+EXPORT=Path('/mnt/disk-replace-wizard-export')
 SYSTEM=Path('/etc/systemd/system')
 PM=Path('/usr/share/perl5/PVE/API2/Nodes.pm')
 JS=Path('/usr/share/pve-manager/js/pvemanagerlib.js')
@@ -146,7 +149,7 @@ def probe():
     bundle()
     check_previous()
     require(HERE==ROOT,'Install the .deb package first')
-    for name in ('pveversion','zpool','lsblk','wipefs','findmnt','sgdisk','fsck.fat','mdir','blockdev','udevadm','proxmox-boot-tool','pvesh','systemctl'):
+    for name in ('pveversion','zpool','lsblk','wipefs','findmnt','sgdisk','fsck.fat','mdir','mtype','blockdev','udevadm','proxmox-boot-tool','pvesh','systemctl'):
         require(shutil.which(name,path=ENV['PATH']),name)
     for path in (ROOT,ROOT/'DiskReplaceWizard.pm',ROOT/'api.pl',ROOT/'replacement.py',ROOT/'drw_ledger.py',ROOT/'ui.js',ROOT/'locales.json'):
         info=path.lstat()
@@ -242,15 +245,115 @@ def invalidate():
             p.unlink(missing_ok=True)
 
 
+def disabled():
+    if not os.path.lexists(DISABLED):
+        return False
+    info=DISABLED.lstat()
+    require(stat.S_ISREG(info.st_mode) and info.st_nlink==1 and
+            info.st_uid==os.geteuid() and not info.st_mode & 0o022 and info.st_size==0,
+            'Invalid disabled marker')
+    return True
+
+
+def set_disabled(value):
+    if disabled()==value:
+        return
+    if value:
+        with DISABLED.open('xb'):
+            pass
+    else:
+        DISABLED.unlink()
+    ledger.sync_dir(DISABLED.parent)
+
+
+def package(action):
+    # Old prerm has already detached the integration on 0.6/0.7 migrations.
+    # Abort hooks must not interfere with a writer that vetoed maintenance.
+    if action=='package-restore' and not (STATE/'detached').exists():
+        return
+    with maintenance():
+        (STATE/'lab-writes').unlink(missing_ok=True)
+        invalidate()
+        waiting=STATE/'detached'
+        present=[n for n in SERVICES if installed(n)]
+        if action=='package-detach':
+            if present:
+                ledger.atomic(waiting,b'1')
+            disable()
+            return
+        if disabled():
+            disable()
+            print('Disk Replace Wizard remains disabled')
+        else:
+            if present:
+                disable()
+            try:
+                enable()
+            except (OSError,ValueError,RuntimeError,subprocess.SubprocessError) as error:
+                # enable() removes its own drop-ins and attempts vendor restart.
+                # A failed rollback is fatal. A compatible native UI can keep running.
+                require(not any(installed(n) for n in SERVICES),'Rollback incomplete')
+                for name in SERVICES:
+                    require(run('systemctl','is-active',name)=='active',name+' inactive after rollback')
+                print('WARNING: Disk Replace Wizard inactive. Check compatibility with '
+                      'disk-replace-wizard-plugin check. '+str(error),file=sys.stderr)
+            else:
+                print('Disk Replace Wizard enabled (read-only)')
+        waiting.unlink(missing_ok=True)
+
+
+def export_records():
+    """Export validated durable records only, to an administrator-mounted private volume."""
+    ledger.check_root()
+    require(EXPORT.resolve(strict=True)==EXPORT and EXPORT.is_mount()
+            and EXPORT.stat().st_dev!=ledger.ROOT.stat().st_dev,'Separate export mount required')
+    ledger.validate(EXPORT,True)
+    with contextlib.ExitStack() as stack:
+        # Keep the mount pinned; never fall back to writing below a missing mount.
+        fd=os.open(EXPORT,os.O_DIRECTORY|os.O_NOFOLLOW|os.O_RDONLY)
+        stack.callback(os.close,fd)
+        bound=Path('/proc/self/fd')/str(fd)
+        require(os.fstat(fd).st_dev!=ledger.ROOT.stat().st_dev and
+                os.path.samestat(os.fstat(fd),EXPORT.stat()),'Export mount changed')
+        fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        for record in ledger.records():
+            digest=hashlib.sha256(ledger.encode(record)).hexdigest()
+            data=ledger.encode(dict(record=record,digest=digest))
+            path=bound/(record['id']+'-'+digest+'.json')
+            if os.path.lexists(path):
+                ledger.validate(path)
+                require(path.read_bytes()==data,'Export snapshot mismatch')
+                continue
+            with tempfile.NamedTemporaryFile(dir=bound,delete=False) as out:
+                temp=Path(out.name)
+                try:
+                    out.write(data)
+                    out.flush()
+                    os.fsync(out.fileno())
+                    os.link(temp,path)
+                finally:
+                    temp.unlink(missing_ok=True)
+            os.fsync(fd)
+            ledger.validate(path)
+            require(path.read_bytes()==data,'Export verification failed')
+
+
 def main():
     parser=argparse.ArgumentParser(description='Disk Replace Wizard · server add-on')
-    parser.add_argument('action',choices=['check','enable','disable','status','render','init-state','read-only','detach-ui'])
+    parser.add_argument('action',choices=['check','enable','disable','status','render','init-state','read-only','detach-ui',
+                        'package-configure','package-detach','package-restore','export'])
     parser.add_argument('--lab-writes',action='store_true',help='Disposable test node only. Resets on reboot.')
     args=parser.parse_args()
     action=args.action
     require(not args.lab_writes or action=='enable','Use enable --lab-writes')
     require(os.geteuid()==0,'root required')
     os.umask(0o022)
+    if action.startswith('package-'):
+        package(action)
+        return
+    if action=='export':
+        export_records()
+        return
     if action=='init-state':
         ledger.initialize()
         return
@@ -283,11 +386,14 @@ def main():
             marker.unlink(missing_ok=True)
             invalidate()
             if action=='enable':
+                disabled()
                 enable()
+                set_disabled(False)
                 if args.lab_writes:
-                    ledger.atomic(marker,b'v0.7.0-beta\n')
+                    ledger.atomic(marker,b'v0.8.0-beta\n')
                     print('Lab writes enabled until reboot. Disposable media only.')
             elif action in ('disable','detach-ui'):
+                set_disabled(True)
                 disable()
     print(action+' OK')
 
