@@ -285,7 +285,7 @@ def main():
             if action=='enable':
                 enable()
                 if args.lab_writes:
-                    ledger.atomic(marker,b'v0.6.0-beta\n')
+                    ledger.atomic(marker,b'v0.7.0-beta\n')
                     print('Lab writes enabled until reboot. Disposable media only.')
             elif action in ('disable','detach-ui'):
                 disable()

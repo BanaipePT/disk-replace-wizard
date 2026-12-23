@@ -129,20 +129,23 @@
                 const validAction=replace ? /^ZFS [a-zA-Z0-9._-]+ [1-9][0-9]{0,19}$/.test(r.phrase) &&
                     r.phrase.split(' ')[1]===pool && r.esp?.endsWith('-part3') :
                     (init || r.action==='format') && r.phrase===loader+r.target && r.esp?.endsWith('-part2');
-                const ready=validAction && !r.monitor && r.keep && r.keep!==r.source && r.keep!==r.target && !r.readonly && !r.uncertain && !r.running && !r.blocked &&
+                const scope=typeof r.espNotice==='string' && /\nESP [A-F0-9]{4}-[A-F0-9]{4} · /.test(r.espNotice);
+                const ready=validAction && (replace || scope) && !r.monitor && r.keep && r.keep!==r.source && r.keep!==r.target && !r.readonly && !r.uncertain && !r.running && !r.blocked &&
                     r.ready===true && r.pending===true && /^[a-f0-9]{48}$/.test(r.proof) &&
                     /^[a-f0-9]{32}$/.test(r.token) && r.target && r.source && r.source!==r.target;
                 const stamp=value=>Number.isFinite(value)?new Date(value*1000).toLocaleString():'';
                 const state=[r.monitor,r.monitor==='STALLED'?t.stalled:'',
                     r.process?'PID '+r.process:'',r.sampledAt?t.refresh+' · '+stamp(r.sampledAt):'',
                     r.monitor?'I/O · '+(stamp(r.lastActivity)||t.unknown):'',r.observedAt?t.refresh+' · '+stamp(r.observedAt):'',r.readonly?t.readonly:'',r.operationPool,r.phase,stamp(r.lastChange),r.operation,
-                    Number.isFinite(r.elapsed)?r.elapsed+' s':'',r.worker,r.running?'ZFS % · '+t.unknown:'',r.uncertain?t.check:'',r.blocked].filter(Boolean);
+                    Number.isFinite(r.elapsed)?r.elapsed+' s':'',r.worker,r.workerState?'UPID · '+r.workerState:'',r.execution,Number.isInteger(r.exitCode)?'exit '+r.exitCode:'',
+                    r.running&&!r.zfs?'ZFS % · '+t.unknown:'',r.uncertain?t.check:'',r.blocked].filter(Boolean);
                 const items=[{xtype:'textareafield',readOnly:true,height:208,value:[...state,r.status].join('\n'),
                     fieldStyle:'font:12px/1.5 monospace;direction:ltr;'}];
                 if(r.pending && r.source && r.target){
                     const board=Ext.create('Ext.Component',{html:cards(lang,r.source,'ZFS',r.target,null,[r.keep],r.sourceKind,r.targetKind,!replace)});
                     bindBoard(board,side=>r[side+'Info'],t);
                     items.push(board,{xtype:'component',html:'<b>'+escape(r.boot)+'</b> · <bdi style="overflow-wrap:anywhere">'+escape(r.esp)+'</bdi>'});
+                    if(scope) items.push({xtype:'component',html:'<div style="white-space:pre-wrap;overflow-wrap:anywhere">'+escape(r.espNotice)+'</div>'});
                     if(!ready && !r.blocked) items.push({xtype:'component',html:escape(t.busy)});
                 }
                 const buttons=[{text:t.close,handler:()=>dialog.close()},'->',

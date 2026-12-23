@@ -80,6 +80,31 @@ class Wizard(unittest.TestCase):
         self.seq='23'
         self.s=status()
         self.boot=REPORT
+        self.registry='CAFE-0101\n'
+        self.links['/dev/disk/by-uuid/CAFE-0101']='/dev/sda2'
+        self.files={
+            '/grub/grub.cfg':b'menuentry "PVE" {\n linux /vmlinuz-test root=ZFS=rpool/ROOT/pve-1\n initrd /initrd.img-test\n}\n',
+            '/loader/entries/proxmox-test.conf':b'linux /EFI/proxmox/test/vmlinuz-test\ninitrd /EFI/proxmox/test/initrd.img-test\noptions root=ZFS=rpool/ROOT/pve-1\n',
+        }
+        for base in ('/','/EFI/proxmox/test/'):
+            for name in ('vmlinuz-test','initrd.img-test'):
+                self.files[base+name]=name.encode()
+                (Path(durable.name)/name).write_bytes(name.encode())
+        app=bytearray(512)
+        app[:2]=b'MZ'
+        app[60]=64
+        app[64:70]=b'PE\x00\x00\x64\x86'
+        app[88:90]=b'\x0b\x02'
+        app[156]=10
+        for path in ('/EFI/proxmox/grubx64.efi','/EFI/proxmox/shimx64.efi','/EFI/systemd/systemd-bootx64.efi'):
+            self.files[path]=bytes(app)
+        def fat_read(esp,name,limit,reference=None):
+            assert esp==B+'-part2'
+            data=self.files[name]
+            z.check(0<len(data)<=limit and (reference is None or data==reference.read()),'ESP divergente')
+            return data
+        replace(z,'BOOT_DIR',Path(durable.name))
+        replace(z,'fat_read',side_effect=fat_read)
         self.root='rpool/ROOT/pve-1'
         self.writes=[]
         self.hook=lambda *a:None
@@ -92,6 +117,7 @@ class Wizard(unittest.TestCase):
         replace(os.path,'realpath',side_effect=lambda p,*a,**kw:self.links.get(str(p),real(p,*a,**kw)))
         orig=Path.read_text
         def read(p,*a,**kw):
+            if p==z.ESP_REGISTRY: return self.registry
             if p.name=='diskseq': return self.seq
             if p.name=='boot_id': return self.boot_id
             return orig(p,*a,**kw)
@@ -123,14 +149,17 @@ class Wizard(unittest.TestCase):
             return ''
         if a[0]=='mdir':
             assert a==('mdir','-i',B+'-part2','-b','-s','::/')
-            return '::/EFI/proxmox/test/vmlinuz-test\n::/EFI/proxmox/test/initrd.img-test\n::/EFI/BOOT/BOOTx64.efi\n::/grub/grub.cfg\n::/loader/entries/test.conf'
+            return '\n'.join('::'+p for p in self.files)
         if a[0]=='pvesh': return '[]'
         if a[0]=='findmnt': return self.root
         if a[0]=='wipefs': return ''
         if a[0]=='proxmox-boot-tool':
             if a[1]=='status': return self.boot
             if a[1]=='format': self.b['children'][1].update(fstype='vfat',uuid='ABCD-1234')
-            if a[1]=='init': self.boot+='\nABCD-1234 is configured with: '+('grub' if a[-1]=='grub' else 'uefi')+' (versions: test)'
+            if a[1]=='format': self.links['/dev/disk/by-uuid/ABCD-1234']='/dev/sdb2'
+            if a[1]=='init':
+                self.registry+='ABCD-1234\n'
+                self.boot+='\nABCD-1234 is configured with: '+('grub' if a[-1]=='grub' else 'uefi')+' (versions: test)'
             return ''
         if a[:2]==('sgdisk','--verify'): return 'No problems found.'
         if a[0]=='sgdisk' and write:

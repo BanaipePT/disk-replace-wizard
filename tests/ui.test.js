@@ -168,7 +168,7 @@ test('status without selection',()=>{
 test('boot requires new identifiers and checkbox',()=>{
   const s=setup();s.statusBtn.handler();
   s.reply({lang:'pt',node:'lab-01',pool:'rpool',status:'ONLINE',action:'format',ready:true,pending:true,token,proof:'a'.repeat(48),
-    target,source:old,keep:good,esp:dest+'-part2',boot:'UEFI · GRUB',phrase:'GRUB '+target});
+    target,source:old,keep:good,espNotice:'Sync\nESP CAFE-0101 · TEST',esp:dest+'-part2',boot:'UEFI · GRUB',phrase:'GRUB '+target});
   const go=s.button(s.t.esp);assert.equal(go.disabled,true);
   for(const [id,value] of [['bootSource',old],['bootTarget',target],['bootConfirm','GRUB '+target]])
     s.handles.find(x=>x.itemId===id).setValue(value);
@@ -208,7 +208,7 @@ for(const [action,phrase,label,part] of [['init','INIT GRUB '+target,'proxmox-bo
     test('recovery requires confirmations for '+action,()=>{
         const s=setup();s.statusBtn.handler();
         s.reply({lang:'pt',node:'lab-01',pool:'rpool',status:'',ready:true,pending:true,
-            token,proof:'a'.repeat(48),target,source:old,keep:good,esp:dest+'-part'+part,
+            token,proof:'a'.repeat(48),target,source:old,keep:good,espNotice:'Sync\nESP CAFE-0101 · TEST',esp:dest+'-part'+part,
             boot:'BIOS · GRUB',action,phrase});
         assert.equal(s.button(s.t.esp),undefined);
         const go=s.button(label);
@@ -224,7 +224,7 @@ for(const flag of ['uncertain','running','readonly','blocked']){
     test('refuse contradictory recovery state '+flag,()=>{
         const s=setup();s.statusBtn.handler();
         s.reply({lang:'pt',node:'lab-01',pool:'rpool',status:'',ready:true,pending:true,
-            token,proof:'a'.repeat(48),target,source:old,keep:good,esp:dest+'-part2',
+            token,proof:'a'.repeat(48),target,source:old,keep:good,espNotice:'Sync\nESP CAFE-0101 · TEST',esp:dest+'-part2',
             boot:'BIOS · GRUB',action:'format',phrase:'GRUB '+target,[flag]:true});
         assert.equal(s.button(s.t.esp),undefined);
     });
@@ -237,13 +237,13 @@ test('no late authorization after closing modal',()=>{
 test('old healthy member cannot be confirmed as source even during recovery',()=>{
     const s=setup();s.statusBtn.handler();
     s.reply({lang:'pt',node:'lab-01',pool:'rpool',status:'ONLINE',action:'format',ready:true,pending:true,
-        token,proof:'a'.repeat(48),target,source:good,keep:good,esp:dest+'-part2',boot:'UEFI · GRUB',phrase:'GRUB '+target});
+        token,proof:'a'.repeat(48),target,source:good,keep:good,espNotice:'Sync\nESP CAFE-0101 · TEST',esp:dest+'-part2',boot:'UEFI · GRUB',phrase:'GRUB '+target});
     assert.equal(s.button(s.t.esp),undefined);
 });
 test('stalled writer displays caution without a second submit',()=>{
     const s=setup();s.statusBtn.handler();
     s.reply({lang:'pt',node:'lab-01',pool:'rpool',status:'',action:'format',ready:true,pending:true,
-        token,proof:'a'.repeat(48),target,source:old,keep:good,esp:dest+'-part2',boot:'UEFI · GRUB',
+        token,proof:'a'.repeat(48),target,source:old,keep:good,espNotice:'Sync\nESP CAFE-0101 · TEST',esp:dest+'-part2',boot:'UEFI · GRUB',
         phrase:'GRUB '+target,monitor:'STALLED',process:303,lastActivity:12345});
     const text=s.find('Window').items[0].value;
     for(const word of ['STALLED','PID 303',s.t.stalled,'I/O']) assert.ok(text.includes(word));
@@ -255,4 +255,19 @@ test('all locales explicitly warn about undetected data before confirmation',()=
         assert.ok(s.t.unrecognized && s.find('Checkbox').boxLabel.includes(s.t.unrecognized));
         assert.ok(s.t.stalled && s.t.occupant);
     }
+});
+
+test('boot approval requires visible ESP scope',()=>{
+  const s=setup();s.statusBtn.handler();
+  s.reply({lang:'pt',node:'lab-01',pool:'rpool',status:'ONLINE',action:'format',ready:true,pending:true,token,proof:'a'.repeat(48),
+    target,source:old,keep:good,esp:dest+'-part2',boot:'UEFI · GRUB',phrase:'GRUB '+target});
+  assert.equal(s.button(s.t.esp),undefined);
+});
+test('worker, exit code and real scan observations are separate',()=>{
+  const s=setup();s.statusBtn.handler();
+  s.reply({lang:'pt',node:'lab-01',pool:'rpool',status:'scan: 18.5% done',workerState:'RUNNING',
+    execution:'EXITED',exitCode:1,pending:true,ready:false});
+  const text=s.find('Window').items[0].value;
+  for(const part of ['18.5%','UPID · RUNNING','EXITED','exit 1']) assert.ok(text.includes(part));
+  assert.equal(s.button(s.t.esp),undefined);
 });

@@ -16,11 +16,6 @@ for idx in 1 2 3; do
 done
 truncate -s 128M "$tmp/esp.img"
 mkfs.fat -F 32 "$tmp/esp.img"
-mmd -i "$tmp/esp.img" ::/EFI ::/EFI/BOOT ::/EFI/proxmox ::/grub ::/loader ::/loader/entries
-echo 'Test fixture' > "$tmp/file"
-for name in EFI/BOOT/BOOTX64.EFI EFI/proxmox/vmlinuz-test EFI/proxmox/initrd.img-test grub/grub.cfg loader/entries/test.conf; do
-    mcopy -i "$tmp/esp.img" "$tmp/file" "::/$name"
-done
 python3 -B - "$tmp" <<'PY'
 from pathlib import Path
 import sys
@@ -28,9 +23,46 @@ import replacement as backend
 base=Path(sys.argv[1])
 print(backend.verify_gpt(str(base/'target.img')))
 esp=str(base/'esp.img')
-backend.run('fsck.fat','-n',esp)
-print(backend.run('mdir','-i',esp,'-b','-s','::/'))
+backend.BOOT_DIR=base
+# Only the machine's ZFS-root query is simulated.
+run=backend.run
+backend.run=lambda *args: 'lab/ROOT/node' if args[0]=='findmnt' else run(*args)
+for path in ('EFI','EFI/proxmox','EFI/proxmox/test','EFI/systemd','grub','loader','loader/entries'):
+    run('mmd','-i',esp,'::/'+path)
+def put(name,data):
+    temp=base/'content'
+    temp.write_bytes(data)
+    run('mcopy','-o','-i',esp,str(temp),'::/'+name)
+app=bytearray(512)
+app[:2]=b'MZ'
+app[60]=64
+app[64:70]=b'PE\x00\x00\x64\x86'
+app[88:90]=b'\x0b\x02'
+app[156]=10
+for name in ('EFI/proxmox/grubx64.efi','EFI/proxmox/shimx64.efi','EFI/systemd/systemd-bootx64.efi'):
+    put(name,app)
+for name in ('vmlinuz-test','initrd.img-test'):
+    data=name.encode()+bytes(range(256))*1024
+    (base/name).write_bytes(data)
+    for folder in ('','EFI/proxmox/test/'):
+        put(folder+name,data)
+put('grub/grub.cfg',b'menuentry "PVE" {\n linux /vmlinuz-test root=ZFS=lab/ROOT/node\n initrd /initrd.img-test\n}\n')
+put('loader/entries/proxmox-test.conf',b'linux /EFI/proxmox/test/vmlinuz-test\ninitrd /EFI/proxmox/test/initrd.img-test\noptions root=ZFS=lab/ROOT/node\n')
+run('fsck.fat','-n',esp)
 for mode,loader in [('UEFI','systemd-boot'),('UEFI','GRUB'),('BIOS','GRUB')]:
-    backend.verify_files(esp,dict(boot=dict(mode=mode,loader=loader)))
-print('Regular-file GPT and FAT checks passed. No boot or block device test.')
+    cfg=dict(mode=mode,loader=loader,secure=mode=='UEFI' and loader=='GRUB',uuid='CAFE-0101',versions={'CAFE-0101':['test']})
+    f=dict(boot=cfg,root_dataset='lab/ROOT/node',topology=dict(pool='lab'))
+    backend.verify_files(esp,f)
+    name=('' if loader=='GRUB' else 'EFI/proxmox/test/')+'initrd.img-test'
+    original=(base/'initrd.img-test').read_bytes()
+    for bad in (original[:-1],b'X'+original[1:],b'',original+b'X'):
+        put(name,bad)
+        try:
+            backend.verify_files(esp,f)
+        except backend.Stop:
+            pass
+        else:
+            raise AssertionError('Accepted changed initrd')
+    put(name,original)
+print('Verified regular-file GPT, FAT, binary pairs and 12 negative cases. No physical boot.')
 PY

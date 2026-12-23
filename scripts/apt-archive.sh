@@ -4,7 +4,7 @@ set -euo pipefail
 export LC_ALL=C
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
-deb=disk-replace-wizard_0.6.0-beta_all.deb
+deb=disk-replace-wizard_0.7.0-beta_all.deb
 tmp=$(mktemp -d)
 export GNUPGHOME="$tmp"
 cleanup_apt_signing() {
@@ -17,7 +17,7 @@ case "${1:-}" in
         gpg --batch --pinentry-mode loopback --passphrase '' --quick-generate-key 'Isolated test archive' rsa3072 sign 0
         ;;
     --publish)
-        [[ "$GITHUB_REPOSITORY" == BanaipePT/disk-replace-wizard && "$GITHUB_REF" == refs/tags/v0.6.0-beta ]]
+        [[ "$GITHUB_REPOSITORY" == BanaipePT/disk-replace-wizard && "$GITHUB_REF" == refs/tags/v0.7.0-beta ]]
         key=${DRW_APT_SIGNING_KEY:?Missing archive signing identity}
         unset DRW_APT_SIGNING_KEY
         printf '%s\n' "$key" | gpg --batch --import
@@ -42,9 +42,10 @@ if [[ $1 == --test ]]; then
 else
     cp packaging/archive.gpg packaging/disk-replace-wizard.sources _site/apt/
 fi
-cp "dist/$deb" _site/apt/pool/main/
+bash scripts/previous-apt.sh --check
+cp "dist/$deb" previous/disk-replace-wizard_0.6.0-beta_all.deb _site/apt/pool/main/
 cd _site/apt
-chmod 644 archive.gpg "pool/main/$deb"
+chmod 644 archive.gpg pool/main/*.deb
 index=dists/beta/main/binary-amd64/Packages
 apt-ftparchive packages pool/main > "$index"
 gzip -n -9 -c "$index" > "$index.gz"

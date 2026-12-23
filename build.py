@@ -17,7 +17,7 @@ def create(out):
             p.write_bytes(data if isinstance(data,bytes) else data.encode())
             p.chmod(mode)
         write('DEBIAN/control','''Package: disk-replace-wizard
-Version: 0.6.0~beta
+Version: 0.7.0~beta
 Architecture: all
 Section: admin
 Priority: optional
@@ -31,7 +31,7 @@ set -eu
 if [ "$1" = configure ]; then
     /usr/sbin/disk-replace-wizard-plugin init-state
     systemctl daemon-reload
-    echo "Disk Replace Wizard 0.6.0-beta | disk-replace-wizard-plugin check && disk-replace-wizard-plugin enable"
+    echo "Disk Replace Wizard 0.7.0-beta | disk-replace-wizard-plugin check && disk-replace-wizard-plugin enable"
 fi
 ''',0o755)
         write('DEBIAN/prerm','''#!/bin/sh

@@ -88,10 +88,17 @@ def read(operation):
         require(record['id']==operation and record['version']==VERSION)
         require(record['snapshot']['fixed']['profile'] in ('boot','data'))
         require(record['snapshot']['fixed']['topology']['pool'])
+        require(isinstance(record['facts'],dict) and isinstance(record['events'],list))
         last = None
         for seq,event in enumerate(record['events'],1):
             require(event['seq']==seq and (event['phase']=='PREPARED' if not last else
                     event['phase'] in EDGES.get(last, ())))
+            require(type(event['at']) is int and type(event['pid']) is int and isinstance(event['worker'],str))
+            if 'execution' in event:
+                state=event['execution']
+                require(event['phase'] in WRITING and state in ('STARTED','EXITED','UNKNOWN'))
+                require(type(event['writer']) is int and event['writer']>0)
+                require(type(event['exitCode']) is int if state=='EXITED' else event['exitCode'] is None)
             last=event['phase']
         require(last and last==record['phase'])
         return record
@@ -120,6 +127,28 @@ def active():
         require(marker.exists() and pending[0]['id']==pinned['id'])
     return pending[0] if pending else None
 
+WRITING={'GPT_WRITING','REPLACE_SUBMITTING','ESP_FORMATTING','BOOT_INITIALIZING'}
+
+
+def persist(record, updated):
+    body=encode(updated)
+    atomic(path_for(record['id']),encode(dict(record=updated,digest=hashlib.sha256(body).hexdigest())))
+    require(read(updated['id'])==updated)
+    record.update(updated)
+
+
+def process(record, state, pid=None, code=None):
+    """Update the current intent without changing its sequence or authorizing a retry."""
+    require(read(record['id'])==record and record['phase'] in WRITING)
+    event=record['events'][-1]
+    require((state=='STARTED' and 'execution' not in event) or
+            (event.get('execution')=='STARTED' and event['writer']==pid and
+             state in ('EXITED','UNKNOWN')))
+    require(type(pid) is int and pid>0 and (type(code) is int if state=='EXITED' else code is None))
+    event=dict(event,execution=state,writer=pid,exitCode=code)
+    persist(record,dict(record,events=record['events'][:-1]+[event]))
+
+
 def advance(record, phase, worker=None, **facts):
     check_root()
     path=path_for(record['id'])
@@ -129,11 +158,12 @@ def advance(record, phase, worker=None, **facts):
         require(phase=='PREPARED' and not path.exists() and active() is None)
     event=dict(seq=len(record['events'])+1,phase=phase,at=int(time.time()),pid=os.getpid(),
                worker=record.get('worker','') if worker is None else worker)
+    if 'refused_before_submission' in facts:
+        require(facts['refused_before_submission']==record['phase'] and 'execution' not in record['events'][-1])
+        event['refusal']=facts['refused_before_submission']
+        event['reason']=facts.get('refusal_reason','VALIDATION')
     updated=dict(record,worker=event['worker'],phase=phase,events=record['events']+[event],facts=record['facts']|facts)
-    body=encode(updated)
-    atomic(path,encode(dict(record=updated,digest=hashlib.sha256(body).hexdigest())))
-    require(read(updated['id'])==updated)
-    record.update(updated)
+    persist(record,updated)
 
 def start(snapshot,worker=''):
     # Do not persist runtime credentials, requests or confirmation proofs.
@@ -149,4 +179,4 @@ def lab_enabled(base):
     if not marker.exists():
         return False
     validate(marker)
-    return marker.read_bytes()==b'v0.6.0-beta\n'
+    return marker.read_bytes()==b'v0.7.0-beta\n'

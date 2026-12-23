@@ -1,4 +1,4 @@
-# Validation scope for v0.6.0-beta
+# Validation scope for v0.7.0-beta
 
 Use a disposable lab node only. The default installation permits inspection. Each release build runs the tests in a fresh environment. See the workflow for the exact revision and logs.
 

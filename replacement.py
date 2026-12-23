@@ -2,6 +2,7 @@
 """Disk Replace Wizard • Substituição assistida. Apenas Python standard, sem servidor próprio."""
 import argparse
 import contextlib
+import errno
 import fcntl
 import hashlib
 import json
@@ -9,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import select
 import socket
 import stat
 import subprocess
@@ -106,12 +108,57 @@ SAMPLE_SECONDS=5
 STALL_SECONDS=120
 
 
+class NotLaunched(Stop):
+    """The OS refused to start the writer."""
+
+
+PROC=Path('/proc')
+
+
 def io_counters(pid):
+    # Include active descendants, including children created by non-leader threads.
+    queue=[pid]
+    observed={}
     try:
-        fields=dict(line.split(': ',1) for line in Path('/proc',str(pid),'io').read_text().splitlines())
-        return tuple(int(fields[k]) for k in ('read_bytes','write_bytes','rchar','wchar'))
+        while queue:
+            current=queue.pop()
+            if current in observed:
+                continue
+            if len(observed)>=256:
+                return None
+            folder=PROC/str(current)
+            fields=dict(line.split(': ',1) for line in (folder/'io').read_text().splitlines())
+            observed[current]=tuple(int(fields[k]) for k in ('read_bytes','write_bytes','rchar','wchar'))
+            for thread in (folder/'task').iterdir():
+                queue.extend(map(int,(thread/'children').read_text().split()))
+        return observed
     except (OSError,ValueError,KeyError):
         return None
+
+
+def worker_state(upid):
+    # Proxmox encodes both PID and /proc starttime as hexadecimal in a UPID.
+    try:
+        _,node,pid,start,*_=upid.split(':')
+        if node==NODE and re.fullmatch('[a-fA-F0-9]{1,16}',pid):
+            fields=(PROC/str(int(pid,16))/'stat').read_text().rsplit(')',1)[1].split()
+            if int(fields[19])==int(start,16) and fields[0] not in ('X','Z'):
+                return 'RUNNING'
+    except (ValueError,IndexError,OSError):
+        pass
+    return 'UNKNOWN'
+
+
+def zfs_sample(pool):
+    # A single read-only observer. Never signal the writer or infer success from a scan.
+    try:
+        p=subprocess.run(['zpool','status','-P',pool],env=ENV,stdin=subprocess.DEVNULL,
+                         capture_output=True,timeout=2,encoding='utf8',errors='replace')
+        if p.returncode==0 and re.search(r'(?m)^\s*pool:\s+'+re.escape(pool)+r'\s*$',p.stdout):
+            return p.stdout.strip()[:16384]
+    except (OSError,subprocess.TimeoutExpired):
+        pass
+    return ''
 
 
 def watch_file(operation):
@@ -119,23 +166,28 @@ def watch_file(operation):
 
 
 def monitor_process(proc,watch):
-    """Observe direct-child I/O without signalling, retrying or killing the writer."""
-    operation,sequence=watch
+    """Observe process tree I/O without signalling, retrying or killing the writer."""
+    operation,sequence=watch[:2]
+    record=watch[2] if len(watch)>2 else None
     path=watch_file(operation)
     counters=None
     last=None
-    started=time.monotonic()
+    initial=started=time.monotonic()
     while True:
         now=time.monotonic()
         observed=int(time.time())
         sample=io_counters(proc.pid)
-        if sample is not None and counters is not None and sample!=counters:
+        if sample is None or counters is None:
+            started=now
+        elif sample!=counters:
             last=observed
             started=now
         counters=sample
         state='UNKNOWN' if sample is None else 'STALLED' if now-started>=STALL_SECONDS else 'RUNNING'
         data=dict(sequence=sequence,process=proc.pid,monitor=state,lastActivity=last,sampledAt=observed,
                   idleSeconds=max(0,int(now-started)),sampleClock=now)
+        if record and now-initial>=SAMPLE_SECONDS and record['phase']=='REPLACE_SUBMITTING':
+            data['zfs']=zfs_sample(record['snapshot']['fixed']['topology']['pool'])
         try:
             ledger.atomic(path,ledger.encode(data))
         except OSError:
@@ -153,7 +205,7 @@ def watch_status(r):
         ledger.validate(path)
         item=json.loads(path.read_bytes())
         if item['sequence']==len(r['events']) and 0<=time.monotonic()-item['sampleClock']<=3*SAMPLE_SECONDS:
-            return {k:item[k] for k in ('process','monitor','lastActivity','sampledAt','idleSeconds')}
+            return {k:item[k] for k in ('process','monitor','lastActivity','sampledAt','idleSeconds')} | dict(zfs=item.get('zfs',''))
     except (OSError,ValueError,KeyError,TypeError,ledger.JournalError):
         pass
     return dict(monitor='UNKNOWN')
@@ -163,8 +215,28 @@ def run(*args,write=False,watch=None):
     opts=dict(stdin=subprocess.DEVNULL,encoding='utf8',errors='replace',env=ENV)
     if write:
         check(watch is not None,'Registo de operação em falta.')
-        proc=subprocess.Popen(args,stdout=subprocess.PIPE,stderr=subprocess.PIPE,pass_fds=tuple(HELD),**opts)
-        stdout,stderr=monitor_process(proc,watch)
+        try:
+            proc=subprocess.Popen(args,stdout=subprocess.PIPE,stderr=subprocess.PIPE,pass_fds=tuple(HELD),**opts)
+        except OSError as exc:
+            if exc.errno in (errno.ENOENT,errno.EACCES,errno.ENOEXEC,errno.EAGAIN,errno.ENOMEM,errno.E2BIG):
+                raise NotLaunched(f'{args[0]} não iniciou (errno {exc.errno}).') from exc
+            raise
+        record=watch[2] if len(watch)>2 else None
+        try:
+            if record:
+                ledger.process(record,'STARTED',proc.pid)
+        except Exception:
+            # Even if the journal is unavailable, drain and wait for the real writer.
+            proc.communicate()
+            raise
+        try:
+            stdout,stderr=monitor_process(proc,watch)
+        except Exception:
+            if record:
+                ledger.process(record,'UNKNOWN',proc.pid)
+            raise
+        if record:
+            ledger.process(record,'EXITED',proc.pid,proc.returncode)
         p=subprocess.CompletedProcess(args,proc.returncode,stdout,stderr)
         try:
             watch_file(watch[0]).unlink(missing_ok=True)
@@ -508,6 +580,50 @@ def firmware():
     return 'UEFI',bool(flag[4])
 
 
+ESP_REGISTRY=Path('/etc/kernel/proxmox-boot-uuids')
+BOOT_DIR=Path('/boot')
+
+
+def esp_registry(entries):
+    registered={}
+    disks=ls()
+    for line in ESP_REGISTRY.read_text(encoding='ascii').splitlines():
+        ident=line.strip().upper()
+        if not ident or ident.startswith('#'):
+            continue
+        valid(r'[A-F0-9]{4}-[A-F0-9]{4}',ident)
+        check(ident not in registered and len(registered)<64,'Registo de ESP duplicado ou inválido.')
+        matches=[(disk,d) for disk in disks for d in desc(disk) if (d.get('uuid') or '').upper()==ident]
+        check(len(matches)==int(ident in entries),'ESP ambígua ou estado de arranque divergente.')
+        link='/dev/disk/by-uuid/'+ident
+        if not matches:
+            check(not os.path.lexists(link),'Referência ESP ambígua.')
+            registered[ident]=None
+            continue
+        disk,d=matches[0]
+        check(disk['type']=='disk' and d['type']=='part' and d.get('fstype')=='vfat'
+              and str(d.get('parttype')).lower().startswith('c12a7328') and d.get('partuuid')
+              and os.path.realpath(link)=='/dev/'+d['kname'],'ESP registada divergente.')
+        checkid(disk,disks)
+        registered[ident]=esp_identity(disk,d['partuuid'])
+    check(entries.keys()<=registered.keys(),'Registo de ESP incompleto.')
+    return registered
+
+
+def esp_identity(disk,partuuid):
+    return dict(partuuid=partuuid,serial=disk.get('serial'),wwn=disk.get('wwn'))
+
+
+def esp_notice(cfg):
+    if not cfg:
+        return ''
+    lines=[tr('boot')]
+    for uuid,disk in sorted(cfg['registered'].items()):
+        desc=(disk['serial'] or disk['wwn'] or disk['partuuid']) if disk else tr('unknown')
+        lines.append('ESP '+uuid+' · '+desc)
+    return '\n'.join(lines)
+
+
 def detect_boot(uuid,extra=None):
     report=run('proxmox-boot-tool','status')
     mode,secure=firmware()
@@ -515,6 +631,7 @@ def detect_boot(uuid,extra=None):
     expected='uefi' if mode=='UEFI' else 'legacy bios'
     check(len(headers)==1 and headers[0].lower()==expected,'Firmware e modo de arranque divergentes.')
     entries={}
+    versions={}
     for line in report.splitlines():
         if 'is configured with:' not in line.lower():
             continue
@@ -523,13 +640,18 @@ def detect_boot(uuid,extra=None):
         ident=match[1].upper()
         check(ident not in entries,'ESP duplicada.')
         entries[ident]=match[2].lower()
+        kernels=re.split(r'(?:\s*,\s*|\s+)',match[3].strip())
+        check(len(kernels)==len(set(kernels))<=32 and all(re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9.+_-]{0,95}',v)
+              for v in kernels),'Versões de kernel ambíguas.')
+        versions[ident]=sorted(kernels)
     check(uuid and uuid.upper() in entries and len(set(entries.values()))==1,
           'ESP não registada ou com configurações mistas.')
     if extra:
         check(extra.upper()!=uuid.upper() and extra.upper() in entries,'UUID novo não registado.')
     loader='GRUB' if entries[uuid.upper()]=='grub' else 'systemd-boot'
     check(loader=='GRUB' or (mode=='UEFI' and secure is False),'Arranque incompatível com Secure Boot ou BIOS.')
-    return dict(mode=mode,loader=loader,secure=secure,uuid=uuid,entries=entries)
+    return dict(mode=mode,loader=loader,secure=secure,uuid=uuid,entries=entries,
+                versions=versions,registered=esp_registry(entries))
 
 
 def boot_label(cfg):
@@ -567,7 +689,7 @@ def source_profile(t, sources):
               and parts[1]['fstype']=='vfat' and parts[2]['fstype']=='zfs_member'
               and os.path.realpath(t['peers'][0]['path'])=='/dev/'+parts[2]['kname'],
               'GPT de arranque não reconhecida.')
-        return 'boot',detect_boot(parts[1]['uuid'])
+        return 'boot',dict(detect_boot(parts[1]['uuid']),root=root)
     check(all(not re.search(r'-part\d+$',x['path']) for x in [t['old']]+t['peers']),
           'Pools de dados exigem membros de disco inteiro.')
     return 'data',''
@@ -622,6 +744,8 @@ def inspect(pool, leaf, dest, after=None):
                topology=t,source=[identity(x) for x in peers],source_gpt=layout(peers[0]),source_ptuuid=peers[0].get('ptuuid'),
                source_parts=[x.get('partuuid') for x in peers[0].get('children',[])],
                destination=dest,device=identity(d),profile=profile,boot=report)
+    if report:
+        fixed['root_dataset']=report.pop('root')
     if after:
         check(fixed==after['fixed'], 'Identidade ou pool mudou após GPT. Interrompido.')
     return dict(fixed=fixed,before=d,signatures=signatures)
@@ -654,7 +778,7 @@ def summary(p):
         lines+=['',tr('unrecognized')]
     lines+=['',tr('erase')]
     if f['profile']=='boot':
-        lines += ['GPT → GUID → ZFS part3 → ONLINE → '+boot_label(f['boot']),tr('boot')]
+        lines += ['GPT → GUID → ZFS part3 → ONLINE → '+boot_label(f['boot']),esp_notice(f['boot'])]
     else:
         lines += ['ZFS → '+f['destination']]
     return '\n'.join(lines)
@@ -832,13 +956,18 @@ def write_step(r,phase,path,args,validate,part=None,**facts):
             lab_required()
             guard(f)
             submitted=True
-            return run(*args,write=True,watch=(r['id'],len(r['events'])))
-    except Exception:
+            try:
+                return run(*args,write=True,watch=(r['id'],len(r['events']),r))
+            except NotLaunched:
+                submitted=False
+                raise
+    except Exception as exc:
         if not submitted:
             # There is no ambiguity before invoking the writer. New confirmations
             # are mandatory and consumed proofs cannot survive this transition.
             ledger.advance(r,'CANCELLED' if previous=='PREPARED' else previous,
-                           refused_before_submission=phase)
+                           refused_before_submission=phase,
+                           refusal_reason='NOT_STARTED' if isinstance(exc,NotLaunched) else 'VALIDATION')
         raise
 
 
@@ -1023,6 +1152,7 @@ def boot_check(f,accepted=None):
     check(original[1]['uuid']==f['boot']['uuid'] and original[1]['fstype']=='vfat' and
           os.path.realpath(t['peers'][0]['path'])=='/dev/'+original[2]['kname'] and
           [x.get('partuuid') for x in src['children']]==f['source_parts'],'ESP de origem divergente.')
+    check(run('findmnt','-n','-o','SOURCE','/')==f.get('root_dataset'),'Raiz ZFS divergente.')
     check(detect_boot(f['boot']['uuid'])==(accepted or f['boot']),'Modo de arranque alterado.')
     d=next((x for x in disks if x['kname']==f['device']['kname']),None)
     check(d is not None,'Destino ausente.')
@@ -1134,13 +1264,18 @@ def online(f,expected_guid=None,transient=False):
 def initialized(f,uuid):
     expected=dict(f['boot']['entries'])
     expected[uuid.upper()]=expected[f['boot']['uuid'].upper()]
-    return dict(f['boot'],entries=expected)
+    cfg=f['boot']
+    versions=dict(cfg['versions'])
+    versions[uuid.upper()]=versions[cfg['uuid'].upper()]
+    registered=dict(cfg['registered'])
+    registered[uuid.upper()]=esp_identity(f['device'],f['newparts'][1])
+    return dict(cfg,entries=expected,versions=versions,registered=registered)
 
 
 def verified_esp(f,uuid,accepted=None):
     esp,part=boot_check(f,accepted)
     check(part.get('fstype')=='vfat' and not part['ro'] and not part['rm'] and part['uuid'] and
-          part['uuid'].upper()==uuid.upper() and uuid.upper() not in f['boot']['entries'],
+          part['uuid'].upper()==uuid.upper() and uuid.upper() not in f['boot']['registered'],
           'UUID da ESP divergente.')
     check(sum(1 for disk in ls() for dev in desc(disk) if
               (dev.get('uuid') or '').upper()==uuid.upper())==1,'ESP duplicada.')
@@ -1156,16 +1291,94 @@ def record_format(r,f):
     ledger.advance(r,'ESP_FORMATTED',esp_uuid=uuid)
 
 
+def fat_read(esp,name,limit,reference=None):
+    """Stream without mounting. Only a read-only mtype observer may be stopped."""
+    valid(r'/[a-zA-Z0-9._+/-]+',name)
+    check('..' not in name.split('/'),'Caminho ESP inválido.')
+    data=bytearray()
+    count=0
+    deadline=time.monotonic()+45
+    with subprocess.Popen(['mtype','-i',esp,'::'+name],env=ENV,stdin=subprocess.DEVNULL,
+                          stdout=subprocess.PIPE,stderr=subprocess.DEVNULL) as reader:
+        try:
+            while True:
+                left=deadline-time.monotonic()
+                check(left>0 and select.select([reader.stdout],[],[],left)[0],'Leitura ESP expirou.')
+                chunk=os.read(reader.stdout.fileno(),131072)
+                if not chunk:
+                    break
+                count+=len(chunk)
+                check(count<=limit,'Ficheiro ESP demasiado grande.')
+                if reference is None:
+                    data.extend(chunk)
+                else:
+                    check(reference.read(len(chunk))==chunk,'Conteúdo ESP divergente.')
+            check(reader.wait(timeout=3)==0 and count>0,'Ficheiro ESP vazio ou ilegível.')
+            if reference is not None:
+                check(not reference.read(1) and count==limit,'Ficheiro ESP truncado.')
+        finally:
+            if reader.poll() is None:
+                reader.kill()
+    return bytes(data)
+
+
+def verify_binary(esp,path):
+    with (BOOT_DIR/Path(path).name).open('rb') as reference:
+        st=os.fstat(reference.fileno())
+        check(stat.S_ISREG(st.st_mode) and 0<st.st_size<=1024**3,'Kernel ou initrd inválido.')
+        fat_read(esp,path,st.st_size,reference)
+        check(os.fstat(reference.fileno()).st_mtime_ns==st.st_mtime_ns,'Ficheiro de arranque alterado.')
+
+
+def verify_efi(esp,name):
+    data=fat_read(esp,name,32*1024**2)
+    offset=int.from_bytes(data[60:64],'little')
+    check(data.startswith(b'MZ') and offset>=64 and offset+96<=len(data)
+          and data[offset:offset+6]==b'PE\x00\x00\x64\x86'
+          and data[offset+24:offset+26]==b'\x0b\x02'
+          and data[offset+92:offset+94]==b'\x0a\x00','Aplicação EFI x86-64 inválida.')
+
+
+def boot_pair(config,kernel,initrd,grub,root):
+    # Limit support to explicit paths in a single entry. Never execute loader code.
+    entries=[config]
+    if grub:
+        entries=re.findall(r'(?ms)^\s*menuentry\s+[^\n]*\{\s*$\n(.*?)^\s*\}\s*$',config)
+    for entry in entries:
+        lines=[line.split() for line in entry.splitlines() if line.strip()]
+        linux=[l for l in lines if l[0] in ('linux','linuxefi')]
+        init=[l for l in lines if l[0] in ('initrd','initrdefi')]
+        opts=linux if grub else [l for l in lines if l[0]=='options']
+        if (len(linux)==len(init)==len(opts)==1 and linux[0][1:2]==[kernel]
+            and init[0][1:]==[initrd] and lines.index(linux[0])<lines.index(init[0])
+            and [arg for arg in opts[0] if arg.startswith('root=')]==['root=ZFS='+root]):
+            return True
+    return False
+
+
 def verify_files(esp,f):
-    # Read the FAT directory without mounting. Never infer physical bootability.
-    files=run('mdir','-i',esp,'-b','-s','::/').lower().splitlines()
-    def has(pattern):
-        return any(re.search(pattern,name) for name in files)
-    check(has(r'/vmlinuz-[^/]+$') and has(r'/initrd[.]img-[^/]+$'),'ESP sem kernel ou initrd.')
-    if f['boot']['mode']=='UEFI':
-        check(has(r'/efi/[^/]+/[^/]+[.]efi$'),'Carregador EFI ausente.')
-    check(has(r'/grub/grub[.]cfg$') if f['boot']['loader']=='GRUB' else
-          has(r'/loader/entries/[^/]+[.]conf$'),'Configuração de arranque ausente.')
+    cfg=f['boot']
+    grub=cfg['loader']=='GRUB'
+    files=run('mdir','-i',esp,'-b','-s','::/').splitlines()
+    def required(name):
+        check(sum(x.casefold()=='::'+name.casefold() for x in files)==1,'Ficheiro ESP ausente ou ambíguo.')
+        return name
+    root=run('findmnt','-n','-o','SOURCE','/')
+    check(root==f['root_dataset'] and root.startswith(f['topology']['pool']+'/ROOT/'),'Raiz ZFS divergente.')
+    if cfg['mode']=='UEFI':
+        app='/EFI/proxmox/grubx64.efi' if grub else '/EFI/systemd/systemd-bootx64.efi'
+        verify_efi(esp,required(app))
+        if cfg['secure']:
+            verify_efi(esp,required('/EFI/proxmox/shimx64.efi'))
+    for version in cfg['versions'][cfg['uuid'].upper()]:
+        base='/' if grub else '/EFI/proxmox/'+version+'/'
+        kernel=required(base+'vmlinuz-'+version)
+        initrd=required(base+'initrd.img-'+version)
+        name='/grub/grub.cfg' if grub else '/loader/entries/proxmox-'+version+'.conf'
+        config=fat_read(esp,required(name),2*1024**2).decode('utf8',errors='replace')
+        check(boot_pair(config,kernel,initrd,grub,root),'Configuração de arranque divergente.')
+        verify_binary(esp,kernel)
+        verify_binary(esp,initrd)
 
 
 def reconcile(r):
@@ -1280,17 +1493,25 @@ def review(pool,issue=True):
             age=max(0,int(time.time())-event['at'])
             out.update(lastChange=event['at'],pending=True,operation=r['id'],phase=r['phase'],elapsed=age,
                        worker=event['worker'],running=busy,operationPool=f['topology']['pool'])
+            if event.get('reason'):
+                out['execution']=event['reason']
+            elif r['phase'] in ledger.WRITING:
+                state=event.get('execution','UNKNOWN')
+                out['execution']='UNKNOWN' if state=='STARTED' and not busy else state
+                out['exitCode']=event.get('exitCode')
             if busy:
-                out.update(watch_status(r))
+                out.update(watch_status(r),workerState=worker_state(event['worker']))
                 out.update(blocked=tr('busy'),status=tr('stalled') if out['monitor']=='STALLED'
                            else tr('busy') if age<STALL_SECONDS else tr('check'))
+                if out.get('zfs'):
+                    out['status']+='\n'+out['zfs']
                 return out
             if f['topology']['pool']!=pool:
                 out.update(blocked=tr('busy'),status=tr('check'))
                 return out
             out.update(status=observation(pool),sourceInfo=p.get('sourceInfo',[]),targetInfo=p.get('targetInfo',[]),
                        source=f['origin']['serial'],target=f['target_ref'],keep=protected_ids(f)[0],
-                       sourceKind=f['origin']['kind'],targetKind=f['target_kind'],boot=boot_label(f['boot']),
+                       sourceKind=f['origin']['kind'],targetKind=f['target_kind'],boot=boot_label(f['boot']),espNotice=esp_notice(f['boot']),
                        esp=f['destination']+('-part2' if f['profile']=='boot' else ''))
             try:
                 reconcile(r)
@@ -1339,6 +1560,7 @@ def boot(token,web=None):
             check(sys.stdin.isatty(),'É necessário terminal local interativo.')
             language(p['lang'])
             print(action, f['origin']['serial'], f['target_ref'], f['destination'], boot_label(f['boot']))
+            print(esp_notice(f['boot']))
             confirm_serials(p,input(tr('source')+' > '),input(tr('target')+' > '))
             check(input(tr('type')+' '+text+' > ')==text,'Cancelado.')
         check(next_action(r)==(action,text,f),'Destino alterado.')

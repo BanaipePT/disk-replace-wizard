@@ -2,8 +2,8 @@ name: Build and test
 
 on:
   push:
-    branches: [main, 'release/v0.6.0-beta']
-    tags: ['v0.6.0-beta']
+    branches: [main, 'release/v0.7.0-beta']
+    tags: ['v0.7.0-beta']
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -27,9 +27,11 @@ jobs:
       - name: Install test utilities
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends gdisk dosfstools mtools debsig-verify apt-utils
+          sudo apt-get install -y --no-install-recommends gdisk dosfstools mtools debsig-verify apt-utils zfsutils-linux
       - run: bash scripts/test-images.sh
       - run: bash scripts/test-locks.sh
+      - run: bash scripts/test-zfs.sh
+      - run: bash scripts/previous-apt.sh --fetch
       - run: bash scripts/package.sh
       - name: Test embedded and detached OpenPGP signatures
         run: |
@@ -43,8 +45,8 @@ jobs:
         with:
           name: disk-replace-wizard-debian
           path: |
-            dist/disk-replace-wizard_0.6.0-beta_all.deb
-            dist/disk-replace-wizard_0.6.0-beta_all.deb.asc
+            dist/disk-replace-wizard_0.7.0-beta_all.deb
+            dist/disk-replace-wizard_0.7.0-beta_all.deb.asc
             dist/SHA256SUMS
             dist/SHA256SUMS.asc
             dist/release-key.asc
@@ -54,7 +56,7 @@ jobs:
   archive:
     name: Sign the beta APT archive
     needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/tags/v0.6.0-beta' && github.repository == 'BanaipePT/disk-replace-wizard' && github.event.repository.private == false && github.event.repository.fork == false
+    if: github.event_name == 'push' && github.ref == 'refs/tags/v0.7.0-beta' && github.repository == 'BanaipePT/disk-replace-wizard' && github.event.repository.private == false && github.event.repository.fork == false
     environment: apt-beta
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -71,6 +73,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends apt-utils
           (cd dist && sha256sum -c SHA256SUMS)
+      - run: bash scripts/previous-apt.sh --fetch
       - name: Sign APT metadata with the restricted archive identity
         env:
           DRW_APT_SIGNING_KEY: ${{ secrets.DRW_APT_SIGNING_KEY }}
@@ -100,7 +103,7 @@ jobs:
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
         with:
           subject-path: |
-            dist/disk-replace-wizard_0.6.0-beta_all.deb
+            dist/disk-replace-wizard_0.7.0-beta_all.deb
             dist/release-key.asc
             packaging/archive.gpg
       - name: Verify tag and create a new pre-release
@@ -114,8 +117,8 @@ jobs:
           fingerprint=$(gpg --batch --with-colons --show-keys dist/release-key.asc | awk -F: '$1=="fpr"{print $10}')
           (cd dist && bash ../scripts/verify-release.sh "$fingerprint")
           printf '\nOpenPGP release fingerprint `%s`\n' "$fingerprint" >> RELEASE.md
-          gh release create v0.6.0-beta --verify-tag --prerelease \
-            --repo "$GITHUB_REPOSITORY" --title "Disk Replace Wizard v0.6.0-beta" \
+          gh release create v0.7.0-beta --verify-tag --prerelease \
+            --repo "$GITHUB_REPOSITORY" --title "Disk Replace Wizard v0.7.0-beta" \
             --notes-file RELEASE.md dist/*.deb dist/*.asc dist/SHA256SUMS packaging/archive.gpg
 
   pages:

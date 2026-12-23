@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Test only the selected source. Never install packages or edit the host's apt configuration.
 set -euo pipefail
+export LC_ALL=C
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
-deb=disk-replace-wizard_0.6.0-beta_all.deb
+deb=disk-replace-wizard_0.7.0-beta_all.deb
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 case "${1:-}" in
@@ -25,10 +26,18 @@ args=(-o "Dir::Etc::sourcelist=$source_file" -o Dir::Etc::sourceparts=- -o "Dir:
       -o "Dir::Cache=$tmp/cache" -o APT::Get::List-Cleanup=0 -o Acquire::Languages=none -o APT::Update::Error-Mode=any)
 cd "$tmp"
 apt-get "${args[@]}" update
-apt-cache "${args[@]}" policy disk-replace-wizard
-apt-get "${args[@]}" download 'disk-replace-wizard=0.6.0~beta'
+apt-cache "${args[@]}" policy disk-replace-wizard | tee policy
+grep -Fq 'Candidate: 0.7.0~beta' policy
+grep -Fq '0.6.0~beta' policy
+apt-get "${args[@]}" download 'disk-replace-wizard=0.7.0~beta'
 shopt -s nullglob
 downloaded=(disk-replace-wizard_*.deb)
 [[ ${#downloaded[@]} == 1 ]]
 cmp "${downloaded[0]}" "$root/dist/$deb"
+mkdir old
+(
+    cd old
+    apt-get "${args[@]}" download 'disk-replace-wizard=0.6.0~beta'
+    printf '%s  %s\n' 1f793d2445f19df315f092838bb41f8910121a0c71b58d0f37e99cc64a55827a disk-replace-wizard_*.deb | sha256sum -c -
+)
 echo "APT authenticated and retrieved identical package from $url"
