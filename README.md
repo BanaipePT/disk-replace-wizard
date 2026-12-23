@@ -51,16 +51,19 @@ APT signing fingerprint · `95F8 94A1 FDBB 5F99 E57C 7C7E 193D 1E4D 39B5 B36D`
 )
 ```
 
-### 2. Install and check compatibility
+### 2. Install or upgrade
 
-Finish outstanding replacements and boot work first. Back up the journal and use an independent console. Disable the previous add-on in a maintenance window before upgrading. An upgrade can restart management services. Remove unrelated legacy editions with their own uninstallers. Review the candidate version before installing.
+Install once with `apt-get install disk-replace-wizard`. On compatible nodes the package enables the UI in read-only mode. After refreshing the package index, the normal upgrade command is sufficient.
 
 ```bash
-apt install disk-replace-wizard &&
-disk-replace-wizard-plugin check
+apt-get upgrade
 ```
 
-The channel retains the signed 0.6.0~beta package. Versions released before APT remain on GitHub. Future updates from this channel appear after `apt update`. Use `apt install --only-upgrade disk-replace-wizard` during maintenance. Repeat the check and activation after a package upgrade. To stop following this channel, remove only `/etc/apt/sources.list.d/disk-replace-wizard.sources` and refresh the package index.
+This updates other eligible packages too. Schedule maintenance and keep an independent console available. The old package automatically removes its overlay before unpacking. The new package checks compatibility, rebuilds the overlay and verifies the proxy view. Both management services can restart. A pending disk operation, busy writer or invalid journal can stop the APT transaction. Resolve pending work through the wizard before retrying. Never interrupt a storage task to force an upgrade.
+
+**First migration from 0.6 or 0.7.** Those packages remove their activation settings before handing over to the installer. Compatible installations will activate read-only even if previously disabled. To keep the extension disabled during that one migration, create an empty root-owned `/etc/disk-replace-wizard.disabled` file before upgrading. From 0.8 onward the disable command records this preference automatically. Lab-write permission and pending confirmation tokens never carry over.
+
+The APT channel retains the original 0.6.0~beta and 0.7.0~beta packages. Older versions remain on GitHub. Removing `/etc/apt/sources.list.d/disk-replace-wizard.sources` and refreshing the index stops following this repository.
 
 #### Manual installation from a signed release
 
@@ -73,16 +76,11 @@ gh attestation verify disk-replace-wizard_0.8.0-beta_all.deb -R BanaipePT/disk-r
 bash ../scripts/verify-release.sh "$TRUSTED_RELEASE_FINGERPRINT"
 ```
 
-On the node, review `dpkg-deb --info ./disk-replace-wizard_0.8.0-beta_all.deb` and install the verified file with `apt install ./disk-replace-wizard_0.8.0-beta_all.deb`. Run `disk-replace-wizard-plugin check` before activation.
+On the node, review `dpkg-deb --info ./disk-replace-wizard_0.8.0-beta_all.deb` and install the verified file with `apt install ./disk-replace-wizard_0.8.0-beta_all.deb`.
 
-### 3. Activate in a maintenance window
+### 3. Check the interface
 
-Activation restarts `pvedaemon` and `pveproxy`. Web sessions and consoles may disconnect. Avoid backups, migrations, upgrades and disk work during activation.
-
-```bash
-disk-replace-wizard-plugin enable &&
-disk-replace-wizard-plugin status
-```
+An optional `disk-replace-wizard-plugin status` reports the integration state. If activation fails, the installer attempts to restore the native UI and reports a warning. Check compatibility with `disk-replace-wizard-plugin check` before retrying `disk-replace-wizard-plugin enable`.
 
 Open the node directly at `https://<node>:8006`, sign in as `root@pam` and press **Ctrl+F5**. In a cluster, validate each node serving the web interface and each target node separately. The status command checks the configuration and the proxy's view of the bundle. Test the API by opening the wizard before attempting a replacement.
 
@@ -108,7 +106,7 @@ Open **Status and boot** or run `disk-replace-wizard status rpool` with the affe
 
 The journal distinguishes NOT_STARTED (a known launch refusal), STARTED, UNKNOWN (including lost communication) and EXITED with the exit code. A known refusal requires new approval. A nonzero writer exit blocks automatic recovery. A zero exit still requires phase-specific verification. Status can update the journal but cannot submit a disk write.
 
-The ESP confirmation lists UUIDs from `/etc/kernel/proxmox-boot-uuids` and available disk identifiers. Missing entries are marked unknown. `proxmox-boot-tool init` refreshes all registered ESPs. Check every entry. Changes to the registry, mappings or reported kernel sets invalidate the plan. Boot checks require explicit matching GRUB or systemd-boot paths, the planned ZFS root, a byte comparison of each kernel and initrd with the node's `/boot`, and x86-64 EFI application headers for UEFI. Nonstandard configurations can remain blocked. These checks do not verify firmware trust, Secure Boot signatures or actual bootability.
+The ESP confirmation lists UUIDs from `/etc/kernel/proxmox-boot-uuids` and available disk identifiers. Missing entries are marked unknown. `proxmox-boot-tool init` refreshes all registered ESPs. Check every entry. Changes to the registry, mappings or reported kernel sets invalidate the plan. Boot checks require explicit matching GRUB or systemd-boot paths, the planned ZFS root, a byte comparison of each kernel and initrd with the node's `/boot`, and valid x86-64 PE section bounds and executable entry points for UEFI. GRUB, shim when required, or systemd-boot must match the corresponding application on the healthy ESP byte for byte. A mismatch blocks completion even if both files are legitimate versions. Nonstandard configurations can remain blocked. These checks do not verify firmware trust, Secure Boot signatures or actual bootability.
 
 | Last known state | Next step |
 | --- | --- |
@@ -120,6 +118,10 @@ The ESP confirmation lists UUIDs from `/etc/kernel/proxmox-boot-uuids` and avail
 | COMPLETE | Logical checks passed. Test independent boot on each disk before relying on redundancy. |
 
 Root-only records live under `/var/lib/disk-replace-wizard`. Plans and short-lived proofs live under `/run/disk-replace-wizard`. Preserve the journal across upgrades. SHA-256 detects accidental journal corruption. A privileged user can rewrite both a record and its checksum. The journal includes hardware identifiers and survives package removal. If the root filesystem is lost, the local journal can be lost with it. Export diagnostic evidence securely. Read the [validation scope](docs/VALIDATION.md).
+
+### Optional recovery snapshots
+
+Mount a separate private filesystem at `/mnt/disk-replace-wizard-export` with root ownership, mode 0700 and hard link support. Then enable `systemctl enable --now disk-replace-wizard-export.timer` for periodic export or run `disk-replace-wizard-plugin export` once. The timer is off by default. It runs roughly once a minute and copies validated journal snapshots only. Separate storage can still share physical disks, so use independent storage for disaster recovery. Protect the volume and manage retention. Files contain hardware identifiers and paths. Keep them private. Snapshots are for manual review and never authorize replay.
 
 ## Troubleshooting
 
@@ -180,7 +182,7 @@ echo 'Wizard marker found in the proxy view'
 
 An unfinished operation or invalid journal blocks normal disable, upgrade and removal. If the UI itself needs emergency recovery, use `disk-replace-wizard-plugin detach-ui` from an independent console when no writer holds the lock. This revokes lab writes and removes only the integration. It preserves the engine and journal.
 
-Complete outstanding tasks and boot work first. Disable the integration before a host upgrade. Repeat the checks against the new version before enabling it again.
+Starting with 0.8, the package installs a dedicated APT configuration file. APT transactions that include standard `pve-manager_*.deb` or `proxmox-widget-toolkit_*.deb` filenames detach an active overlay and attempt to restore it after the transaction. This hook does not cover direct dpkg installs of vendor packages, renamed archives or a migration transaction started before the hook existed. Recheck compatibility after major PVE changes. Use these commands only to turn off the integration or diagnose services.
 
 ```bash
 disk-replace-wizard-plugin disable

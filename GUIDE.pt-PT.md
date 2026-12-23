@@ -29,27 +29,23 @@ Em cada nó de teste, como root, configura a origem uma única vez.
 )
 ```
 
-Confirma a versão candidata. Antes de instalar ou atualizar, conclui as operações de substituição e arranque, preserva o histórico e usa uma consola independente. Se uma versão anterior estiver ativa, desativa-a numa janela de manutenção. A atualização pode reiniciar serviços de gestão. Remove edições antigas com nomes diferentes antes de ativar esta extensão.
+Para a primeira instalação usa `apt-get install disk-replace-wizard`. O instalador verifica a compatibilidade e ativa a extensão em modo de leitura. Para atualizar, com os índices APT já atualizados, basta executar o comando habitual.
 
 ```bash
-apt install disk-replace-wizard &&
-disk-replace-wizard-plugin check
+apt-get upgrade
 ```
 
-O APT mantém a versão assinada 0.6.0~beta. As versões anteriores ao canal APT continuam no GitHub. Para consultar atualizações futuras usa `apt update` e `apt-cache policy disk-replace-wizard`. Para atualizar só o assistente, usa `apt install --only-upgrade disk-replace-wizard`. Repete a verificação e a ativação. Para deixar de acompanhar este canal, remove apenas `/etc/apt/sources.list.d/disk-replace-wizard.sources` e executa `apt update`.
+Se o índice estiver desatualizado, executa primeiro `apt-get update`. O upgrade também atualiza outros pacotes elegíveis. Reserva uma janela de manutenção e mantém uma consola independente disponível. A desativação é automática antes de substituir os ficheiros. O instalador volta a verificar a compatibilidade, prepara a interface e repõe a extensão. Os serviços de gestão podem reiniciar. Se houver uma operação pendente, um bloqueio de escrita ou um registo inválido, a atualização pode parar. Não interrompas a substituição para forçar a atualização.
+
+**Primeira migração da 0.6 ou 0.7** — o pacote antigo apaga a configuração de ativação antes de passar o controlo ao novo instalador. A extensão fica ativa em modo de leitura nos nós compatíveis, mesmo que estivesse desligada. Apenas para a manter desligada nesta migração, cria previamente o ficheiro vazio `/etc/disk-replace-wizard.disabled` como root. A partir da 0.8, o próprio comando de desativação guarda essa preferência. A atualização revoga autorizações temporárias e permissões de escrita de laboratório.
+
+O APT mantém os pacotes assinados 0.6.0~beta e 0.7.0~beta. As versões anteriores ao canal APT continuam no GitHub. Para deixar de acompanhar este canal, remove apenas `/etc/apt/sources.list.d/disk-replace-wizard.sources` e atualiza o índice.
 
 ### Alternativa com o pacote avulso
 
-O pacote `disk-replace-wizard_0.8.0-beta_all.deb` da release tem assinatura OpenPGP incorporada e uma assinatura externa. A chave `release-key.asc` é exclusiva da release. A chave `archive.gpg` assina os índices APT. Com uma cópia fidedigna do repositório, descarrega os ficheiros da release para uma pasta vazia e executa aí `bash /caminho/scripts/verify-release.sh "$TRUSTED_RELEASE_FINGERPRINT"` antes de instalar. Usa a impressão digital da release recebida separadamente. Consulta também a verificação de proveniência no README. Depois de verificar, instala com `apt install ./disk-replace-wizard_0.8.0-beta_all.deb` e executa `disk-replace-wizard-plugin check`.
+O pacote `disk-replace-wizard_0.8.0-beta_all.deb` da release tem assinatura OpenPGP incorporada e uma assinatura externa. A chave `release-key.asc` é exclusiva da release. A chave `archive.gpg` assina os índices APT. Com uma cópia fidedigna do repositório, descarrega os ficheiros da release para uma pasta vazia e executa aí `bash /caminho/scripts/verify-release.sh "$TRUSTED_RELEASE_FINGERPRINT"` antes de instalar. Usa a impressão digital da release recebida separadamente. Consulta também a verificação de proveniência no README. Depois de verificar, instala com `apt install ./disk-replace-wizard_0.8.0-beta_all.deb`. A ativação é automática.
 
-O comando check verifica a estrutura da instalação, ficheiros, ferramentas, acesso à classe de API, registo da rota numa invocação isolada do pvesh e comandos de arranque reconhecidos. Só avança se terminar com sucesso. Um ensaio opcional sem escrever nas partições está disponível com `disk-replace-wizard --lang pt-PT preview`.
-
-**Ativação em janela de manutenção** — o comando seguinte reinicia pvedaemon e pveproxy. Pode interromper operações de gestão, ligações Web e consolas. Não iniciar durante backups, migrações, atualizações ou operações de discos.
-
-```bash
-disk-replace-wizard-plugin enable
-disk-replace-wizard-plugin status
-```
+Se precisares de diagnosticar uma falha, usa `disk-replace-wizard-plugin status` e `disk-replace-wizard-plugin check`. Após corrigir a incompatibilidade podes reativar com `disk-replace-wizard-plugin enable`.
 
 **Por defeito, a extensão funciona em modo só de leitura.** Permite consultar, simular e acompanhar operações. Apenas num nó de laboratório isolado com discos descartáveis, o administrador pode ativar a escrita com `disk-replace-wizard-plugin enable --lab-writes`. A opção expira quando o nó reinicia. Para voltar ao modo de leitura usa `disk-replace-wizard-plugin read-only`. A mudança de modo invalida os planos temporários. Cada substituição continua a ser confirmada integralmente na interface.
 
@@ -138,9 +134,15 @@ O registo distingue NOT_STARTED (falha confirmada no arranque do comando), START
 
 - Em `GPT_WRITING`, o assistente valida a tabela existente. Em `GPT_VERIFIED`, pode pedir nova confirmação apenas para o replace.
 - Em `REPLACE_SUBMITTING` ou `RESILVERING`, verifica a tarefa e os membros da pool. Não repitas a substituição.
-- Depois da formatação, se a ESP puder ser validada, a ação `proxmox-boot-tool init` pede nova confirmação sem voltar a formatar. O assistente verifica o registo do UUID, o sistema de ficheiros e as entradas do GRUB ou systemd-boot. Confirma o conjunto de versões, os caminhos explícitos, a raiz ZFS e o conteúdo integral de cada kernel e initrd contra `/boot`. Em UEFI verifica também os cabeçalhos das aplicações EFI x86-64. Estas verificações não validam a cadeia de confiança Secure Boot. Configurações personalizadas podem ficar bloqueadas. Uma ESP inconsistente fica bloqueada.
+- Depois da formatação, se a ESP puder ser validada, a ação `proxmox-boot-tool init` pede nova confirmação sem voltar a formatar. O assistente verifica o registo do UUID, o sistema de ficheiros e as entradas do GRUB ou systemd-boot. Confirma o conjunto de versões, os caminhos explícitos, a raiz ZFS e o conteúdo integral de cada kernel e initrd contra `/boot`. Em UEFI valida também a arquitetura x86-64, as secções e o ponto de entrada PE. Compara os ficheiros EFI necessários com os da ESP saudável. Versões diferentes podem bloquear a conclusão mesmo que sejam ambas legítimas. Estas verificações não validam a cadeia de confiança Secure Boot. Configurações personalizadas podem ficar bloqueadas. Uma ESP inconsistente fica bloqueada.
 - Após reiniciar o nó, uma identificação apenas por porta é insuficiente. Confirma fisicamente qualquer dúvida. Em `NEEDS_REVIEW` ou `LEGACY_REVIEW`, preserva o histórico e usa a consola independente. Não apagues os registos para desbloquear o assistente.
 - `COMPLETE` indica o fim das verificações lógicas. Continua a ser necessário testar o arranque com cada disco separadamente.
+
+### Exportação opcional do histórico
+
+Para guardar cópias independentes, monta um sistema de ficheiros privado com suporte a ligações físicas em `/mnt/disk-replace-wizard-export`. O diretório montado tem de pertencer a root e ter permissões 0700. Usa armazenamento fisicamente independente para recuperação de desastres. A exportação está desligada por defeito. Para a agendar aproximadamente a cada minuto, usa `systemctl enable --now disk-replace-wizard-export.timer`. Para uma cópia pontual usa `disk-replace-wizard-plugin export`.
+
+As cópias contêm identificadores de hardware e caminhos de discos. Restringe o acesso e gere a retenção. A exportação inclui os registos persistentes validados. Não inclui autorizações temporárias e não inicia qualquer recuperação automática.
 
 ## 6. Desativar, remover e atualizar
 
@@ -152,7 +154,7 @@ apt remove disk-replace-wizard
 
 O efeito é global para o nó. A remoção tenta desativar a integração, reinicia os serviços de gestão quando a extensão estava ativa e remove os ficheiros do pacote. Atualiza o navegador com Ctrl+F5. Não são restauradas cópias antigas do Proxmox. Um ficheiro de configuração que tenha sido modificado por terceiros é preservado e a remoção fica suspensa para revisão. Uma pendência em qualquer pool ou um registo inválido impede a remoção normal. Para recuperar apenas a interface, `disk-replace-wizard-plugin detach-ui` desativa a integração e preserva o motor e o histórico. Este comando recusa avançar enquanto houver um bloqueio de escrita. A remoção não desfaz operações em discos.
 
-Antes de atualizar o Proxmox, termina as operações em curso e desativa a extensão. Depois da atualização repete check, valida em laboratório e ativa novamente. Se a interface falhar após instalar, usa a consola independente para executar disk-replace-wizard-plugin disable e verificar os serviços.
+A partir da 0.8, uma configuração APT própria desativa temporariamente a extensão ativa nas transações com `pve-manager_*.deb` ou `proxmox-widget-toolkit_*.deb` e tenta repô-la no final. Esta integração não abrange ficheiros com outros nomes, instalações diretas de pacotes Proxmox por dpkg ou a transação inicial que instala esta configuração. Valida sempre a compatibilidade nas mudanças de versão principal do Proxmox. Se a interface falhar após instalar, usa a consola independente para executar disk-replace-wizard-plugin disable e verificar os serviços.
 
 ```bash
 systemctl is-active pvedaemon pveproxy
